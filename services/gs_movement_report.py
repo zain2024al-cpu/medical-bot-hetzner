@@ -12,8 +12,11 @@
 # إعادة تشكيل (Excel يتولّى العربية بنفسه).
 #
 # ⚠️ مصادر التاريخ:
-#   • الواصل: `ArrivalPatient.arrival_date` (نص "dd/mm/YYYY" يُدخله المستخدم)،
-#     وإن تُخطّي ⇒ `created_at` محوَّلاً لتوقيت الهند.
+#   • الواصل: `ArrivalPatient.arrival_date` (نص "dd/mm/YYYY" يُدخله المستخدم).
+#     ⚠️ من **لا تاريخ وصول له** لا يدخل أرقام "الواصلون" إطلاقاً (قرار المالك
+#     2026-12-11): يوم التسجيل في البوت ليس يوم الوصول — مرضى قدامى أُدخلوا
+#     لاحقاً كانوا يظهرون كواصلين جدد. يُعرَضون في قسم مستقل
+#     "واصلون بلا تاريخ وصول" بحسب **يوم تسجيلهم** (أسماء فقط، بلا ملخص).
 #   • المغادر: `DepartureRecord.departure_date` (التاريخ المختار، من
 #     2026-12-11)، وللسجلات الأقدم ⇒ `created_at` محوَّلاً لتوقيت الهند.
 # ⚠️ المدينة: من `ArrivalPatient.city`؛ المغادرة ترثها عبر
@@ -50,10 +53,12 @@ _FONT_BOLD_CANDIDATES = [
 KIND_ARRIVALS = "arrivals"
 KIND_DEPARTURES = "departures"
 KIND_BOTH = "both"
+KIND_ARRIVALS_UNDATED = "arrivals_undated"   # قسم داخلي، لا يُختار من القائمة
 
 _KIND_TITLES = {
     KIND_ARRIVALS: "الواصلون",
     KIND_DEPARTURES: "المغادرون",
+    KIND_ARRIVALS_UNDATED: "واصلون بلا تاريخ وصول",
 }
 
 
@@ -76,6 +81,11 @@ class Section:
     @property
     def title(self) -> str:
         return _KIND_TITLES[self.kind]
+
+    @property
+    def undated(self) -> bool:
+        """قسم "بلا تاريخ وصول": التاريخ فيه يوم التسجيل، ويُعرَض أسماءً فقط."""
+        return self.kind == KIND_ARRIVALS_UNDATED
 
     @property
     def total_patients(self) -> int:
@@ -131,7 +141,16 @@ def _city(value: str | None) -> str:
 
 
 def collect_arrivals(start: date, end: date) -> Section:
-    """كل مريض واصل يقع تاريخ وصوله بين start وend (شاملاً الطرفين)."""
+    """من يقع **تاريخ وصوله** بين start وend (شاملاً الطرفين)."""
+    return _collect_arrivals(start, end, undated=False)
+
+
+def collect_arrivals_undated(start: date, end: date) -> Section:
+    """من لا تاريخ وصول له ويقع **يوم تسجيله** (بتوقيت الهند) في الفترة."""
+    return _collect_arrivals(start, end, undated=True)
+
+
+def _collect_arrivals(start: date, end: date, *, undated: bool) -> Section:
     from db.session import SessionLocal
     from db.models import ArrivalPatient, ArrivalCompanion
 
@@ -140,7 +159,11 @@ def collect_arrivals(start: date, end: date) -> Section:
         patients = s.query(ArrivalPatient).all()
         picked = []
         for p in patients:
-            day = _parse_arrival_date(p.arrival_date) or _to_local_day(p.created_at)
+            arrived = _parse_arrival_date(p.arrival_date)
+            if undated:
+                day = None if arrived else _to_local_day(p.created_at)
+            else:
+                day = arrived
             if day is not None and start <= day <= end:
                 picked.append((p, day))
 
@@ -161,7 +184,7 @@ def collect_arrivals(start: date, end: date) -> Section:
             ))
 
     rows.sort(key=lambda r: (r.day, r.city, r.name))
-    return Section(KIND_ARRIVALS, rows)
+    return Section(KIND_ARRIVALS_UNDATED if undated else KIND_ARRIVALS, rows)
 
 
 def collect_departures(start: date, end: date) -> Section:
@@ -217,11 +240,17 @@ def collect_departures(start: date, end: date) -> Section:
 
 
 def collect(kind: str, start: date, end: date) -> list[Section]:
-    if kind == KIND_ARRIVALS:
-        return [collect_arrivals(start, end)]
-    if kind == KIND_DEPARTURES:
-        return [collect_departures(start, end)]
-    return [collect_arrivals(start, end), collect_departures(start, end)]
+    """الأقسام بترتيب العرض. قسم "بلا تاريخ وصول" يُلحَق بالواصلين فقط إن
+    وُجد فيه أحد — لا يدخل في أرقام "الواصلون"."""
+    out: list[Section] = []
+    if kind in (KIND_ARRIVALS, KIND_BOTH):
+        out.append(collect_arrivals(start, end))
+        undated = collect_arrivals_undated(start, end)
+        if undated.rows:
+            out.append(undated)
+    if kind in (KIND_DEPARTURES, KIND_BOTH):
+        out.append(collect_departures(start, end))
+    return out
 
 
 def report_title(kind: str) -> str:
@@ -323,6 +352,21 @@ def build_pdf(sections: list[Section], title: str, start: date, end: date) -> io
 
         if not sec.rows:
             story.append(Paragraph(ar("لا توجد سجلات في هذه الفترة."), sub))
+            continue
+
+        if sec.undated:
+            story.append(Paragraph(ar(
+                "سُجِّلوا في البوت بلا تاريخ وصول، فلا يدخلون في أرقام الواصلين أعلاه. "
+                "التاريخ هنا يوم التسجيل في البوت لا يوم الوصول."), sub))
+            story.append(Spacer(1, 0.15 * cm))
+            story.append(table(
+                ["م", "تاريخ التسجيل", "المريض", "المرافقون", "المدينة"],
+                [[i, r.day.isoformat(), r.name,
+                  "، ".join(r.companions) if r.companions else "—", r.city]
+                 for i, r in enumerate(sec.rows, start=1)],
+                [0.06, 0.15, 0.30, 0.33, 0.16],
+                right_cols=(2, 3),
+            ))
             continue
 
         # ١) الملخص اليومي
@@ -430,6 +474,20 @@ def build_excel(sections: list[Section], title: str, start: date, end: date) -> 
     period = f"الفترة: {period_label(start, end)}  ·  تاريخ الإصدار: {date.today().isoformat()}"
 
     for sec in sections:
+        if sec.undated:
+            ws = new_sheet(sec.title, 5,
+                           f"{period}  ·  التاريخ = يوم التسجيل في البوت لا يوم الوصول"
+                           f"  ·  لا يدخلون في أرقام الواصلين")
+            header(ws, ["م", "تاريخ التسجيل", "المريض", "المرافقون", "المدينة"])
+            for i, r in enumerate(sec.rows, start=1):
+                row(ws, [i, r.day.isoformat(), r.name,
+                         "، ".join(r.companions) if r.companions else "—", r.city],
+                    right_cols=(2, 3))
+            widths(ws, [6, 14, 30, 40, 16])
+            ws.freeze_panes = "A5"
+            ws.auto_filter.ref = f"A4:E{ws.max_row}"
+            continue
+
         # ورقة الملخص: يومي + حسب المدينة
         ws = new_sheet(f"ملخص {sec.title}", 4,
                        f"{sec.title} — {period}  ·  مرضى: {sec.total_patients}"

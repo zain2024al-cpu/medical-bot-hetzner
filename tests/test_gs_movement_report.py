@@ -120,16 +120,23 @@ def test_departure_date_saved(mem_db):
 
 
 def test_collect_arrivals_counts_and_cities(mem_db):
-    from services.gs_movement_report import collect_arrivals
+    from services.gs_movement_report import collect_arrivals, collect_arrivals_undated
     _seed(mem_db)
     sec = collect_arrivals(date(2026, 12, 1), date(2026, 12, 31))
-    assert sec.total_patients == 3
-    assert sec.total_companions == 3
+    # "مريض قديم" بلا تاريخ وصول ⇒ خارج أرقام الواصلين
+    assert sec.total_patients == 2
+    assert sec.total_companions == 2
     assert sec.daily_summary() == [
         (date(2026, 12, 1), "بنغالور", 1, 2),
-        (date(2026, 12, 2), "غير محددة", 1, 1),
         (date(2026, 12, 3), "تشناي", 1, 0),
     ]
+    # ...ويظهر في القسم المستقل بيوم تسجيله
+    und = collect_arrivals_undated(date(2026, 12, 1), date(2026, 12, 31))
+    assert [(r.name, r.day, r.companions) for r in und.rows] == [
+        ("مريض قديم", date(2026, 12, 2), ["مرافق ٣"])]
+    assert und.undated and und.title == "واصلون بلا تاريخ وصول"
+    # تسجيله خارج الفترة ⇒ لا يظهر
+    assert collect_arrivals_undated(date(2026, 12, 3), date(2026, 12, 31)).rows == []
     # الحدود شاملة، وما خارجها لا يدخل
     assert collect_arrivals(date(2026, 12, 3), date(2026, 12, 3)).total_patients == 1
     assert collect_arrivals(date(2026, 11, 1), date(2026, 11, 30)).total_patients == 0
@@ -160,10 +167,19 @@ def test_pdf_and_excel_build(mem_db):
     assert pdf.startswith(b"%PDF") and len(pdf) > 2000
 
     wb = load_workbook(io.BytesIO(rep.build_excel(sections, "t", start, end).getvalue()))
-    assert wb.sheetnames == ["ملخص الواصلون", "أسماء الواصلون", "ملخص المغادرون", "أسماء المغادرون"]
+    assert wb.sheetnames == ["ملخص الواصلون", "أسماء الواصلون", "واصلون بلا تاريخ وصول",
+                             "ملخص المغادرون", "أسماء المغادرون"]
     ws = wb["ملخص الواصلون"]
     totals = [r for r in ws.iter_rows(values_only=True) if r and r[0] == "المجموع"]
-    assert totals == [("المجموع", None, 3, 3)]
+    assert totals == [("المجموع", None, 2, 2)]
+    und = [r for r in wb["واصلون بلا تاريخ وصول"].iter_rows(values_only=True) if r and r[0] == 1]
+    assert und == [(1, "2026-12-02", "مريض قديم", "مرافق ٣", "غير محددة")]
+
+    # تقرير "الواصلون" وحده: قسمان، و"المغادرون" وحده: قسم واحد
+    assert [x.kind for x in rep.collect("arrivals", start, end)] == ["arrivals", "arrivals_undated"]
+    assert [x.kind for x in rep.collect("departures", start, end)] == ["departures"]
+    # لا قسم فارغاً لمن لا يوجد بلا تاريخ في الفترة
+    assert [x.kind for x in rep.collect("arrivals", date(2026, 12, 3), end)] == ["arrivals"]
 
     # قسم فارغ لا يُسقِط المولّدين
     empty = rep.collect("arrivals", date(2020, 1, 1), date(2020, 1, 2))
