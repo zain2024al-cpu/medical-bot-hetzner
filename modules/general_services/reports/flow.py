@@ -30,12 +30,14 @@ logger = logging.getLogger(__name__)
 GS = "gs"
 GSR = "gsr"
 _STATE_KEY = "_gsr_custom"      # {"kind": str, "start": "YYYY-MM-DD" | None}
+_ORIGIN_KEY = "_gsr_origin"     # "gs" (الخدمات العامة) | "sys" (إدارة النظام)
+_BACK = {"gs": f"{GS}:main", "sys": "sys_menu:back"}
 _IST = timedelta(hours=5, minutes=30)
 
 _KIND_LABELS = {
     "arrivals":   "🛬 الواصلون",
     "departures": "🛫 المغادرون",
-    "both":       "📊 الواصلون والمغادرون",
+    "both":       "📊 الكل (واصلون + مغادرون في تقرير واحد)",
 }
 _PERIOD_LABELS = {
     "today":     "📅 اليوم",
@@ -68,11 +70,11 @@ def period_range(period: str, today: date | None = None) -> tuple[date, date] | 
 
 # ───────────────────────────── الشاشات ─────────────────────────────
 
-def build_kind_menu() -> tuple[str, InlineKeyboardMarkup]:
+def build_kind_menu(origin: str = "gs") -> tuple[str, InlineKeyboardMarkup]:
     text = f"{_DIVIDER}\n📊  **تقارير الخدمات العامة**\n\nاختر نوع التقرير:"
     rows = [[InlineKeyboardButton(lbl, callback_data=f"{GSR}:k:{k}")]
             for k, lbl in _KIND_LABELS.items()]
-    rows.append([InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GS}:main")])
+    rows.append([InlineKeyboardButton("⬅️ رجوع", callback_data=_BACK.get(origin, _BACK["gs"]))])
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -83,7 +85,7 @@ def build_period_menu(kind: str) -> tuple[str, InlineKeyboardMarkup]:
             for p, lbl in _PERIOD_LABELS.items()]
     rows.append([InlineKeyboardButton("🔎 فترة مخصّصة (من — إلى)",
                                       callback_data=f"{GSR}:custom:{kind}")])
-    rows.append([InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GS}:reports")])
+    rows.append([InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GSR}:home")])
     return text, InlineKeyboardMarkup(rows)
 
 
@@ -117,15 +119,18 @@ def _calendar_screen(context, y: int, m: int) -> tuple[str, InlineKeyboardMarkup
 
 # ───────────────────────────── المعالِج ─────────────────────────────
 
-async def show_reports_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """نقطة الدخول من gs:reports (routing_nav.py)."""
+async def show_reports_menu(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                            origin: str = "gs") -> None:
+    """نقطة الدخول: gs:reports (الخدمات العامة) أو sys_menu:gs_reports (إدارة النظام).
+    `origin` يحدّد أين يعود زر "رجوع" في شاشة النوع."""
     query = update.callback_query
     uid = query.from_user.id if query.from_user else 0
     if not is_admin(uid):
         await query.answer("🚫 التقارير للأدمن فقط.", show_alert=True)
         return
     context.user_data.pop(_STATE_KEY, None)
-    text, kb = build_kind_menu()
+    context.user_data[_ORIGIN_KEY] = origin
+    text, kb = build_kind_menu(origin)
     await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
 
 
@@ -147,6 +152,12 @@ async def _dispatch(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return
 
         await query.answer()
+
+        if action == "home":
+            context.user_data.pop(_STATE_KEY, None)
+            text, kb = build_kind_menu(context.user_data.get(_ORIGIN_KEY, "gs"))
+            await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+            return
 
         if action == "k" and len(parts) == 3 and parts[2] in _KIND_LABELS:
             context.user_data.pop(_STATE_KEY, None)
@@ -178,7 +189,7 @@ async def _dispatch(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             picked = date(int(parts[2]), int(parts[3]), int(parts[4]))
             st = context.user_data.get(_STATE_KEY)
             if not st:
-                text, kb = build_kind_menu()
+                text, kb = build_kind_menu(context.user_data.get(_ORIGIN_KEY, "gs"))
                 await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
                 return
             if not st.get("start"):

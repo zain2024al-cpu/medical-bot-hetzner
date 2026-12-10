@@ -59,6 +59,9 @@ def _menu_kb() -> InlineKeyboardMarkup:
         # الأدمن يرى كل السجلات بلا عزل (is_admin=True يُسقط الفلترة في
         # get_evacuation_ledger_rows تلقائياً — لا تغيير هناك).
         [InlineKeyboardButton("🖨️ طباعة مسير الإخلاء", callback_data=f"{_PFX}:pharmacy_print")],
+        # 📊 تقارير الخدمات العامة (الواصلون/المغادرون/الكل) — نفس شاشات
+        # modules/general_services/reports، والرجوع منها يعود إلى هنا.
+        [InlineKeyboardButton("📊 تقارير الخدمات", callback_data=f"{_PFX}:gs_reports")],
         [InlineKeyboardButton("❌ إغلاق", callback_data=f"{_PFX}:close")],
     ])
 
@@ -138,6 +141,11 @@ async def handle_system_menu_choice(
         # التالية (hcphprint:...) مسجَّلة مستقلة ومسبقاً فتعمل بلا تغيير.
         from modules.healthcare.pharmacy_print.flow import start_pharmacy_print
         await start_pharmacy_print(update, context)
+        return
+
+    if data == f"{_PFX}:gs_reports":
+        from modules.general_services.reports.flow import show_reports_menu
+        await show_reports_menu(update, context, origin="sys")
         return
 
     # ⚠️ الفرعان التاليان **بلا أزرار في هذه القائمة** بطلب المستخدم:

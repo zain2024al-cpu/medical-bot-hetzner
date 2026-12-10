@@ -301,3 +301,39 @@ def test_reports_dispatch_blocks_non_admin(monkeypatch):
     asyncio.run(rflow._dispatch(upd, SimpleNamespace(user_data={})))
     assert answers and "للأدمن" in answers[0]
     assert q.edits == []
+
+
+def test_system_menu_has_services_reports_and_back_returns_there(monkeypatch):
+    import bot.shared_auth as auth
+    from bot.handlers.admin.admin_system_menu import _menu_kb
+    from modules.general_services.reports import flow as rflow
+
+    cbs = [b.callback_data for row in _menu_kb().inline_keyboard for b in row]
+    assert "sys_menu:gs_reports" in cbs
+
+    monkeypatch.setattr(rflow, "is_admin", lambda uid: True)
+    shown = []
+
+    class Q(_FakeQuery):
+        from_user = SimpleNamespace(id=42)
+
+        async def edit_message_text(self, text, reply_markup=None, parse_mode=None):
+            shown.append([b.callback_data for row in reply_markup.inline_keyboard for b in row])
+
+        async def answer(self, *a, **k):
+            pass
+
+    ctx = SimpleNamespace(user_data={})
+    upd = SimpleNamespace(callback_query=Q())
+    asyncio.run(rflow.show_reports_menu(upd, ctx, origin="sys"))
+    # الأنواع الثلاثة + رجوع لإدارة النظام
+    assert shown[-1] == ["gsr:k:arrivals", "gsr:k:departures", "gsr:k:both", "sys_menu:back"]
+
+    # النوع ← الفترة ← "رجوع" ← شاشة النوع ما زالت ترجع لإدارة النظام
+    upd.callback_query.data = "gsr:home"
+    asyncio.run(rflow._dispatch(upd, ctx))
+    assert shown[-1][-1] == "sys_menu:back"
+
+    # من الخدمات العامة يرجع لقائمتها
+    asyncio.run(rflow.show_reports_menu(upd, ctx, origin="gs"))
+    assert shown[-1][-1] == "gs:main"
