@@ -7,7 +7,12 @@ from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
 import logging
 
-from .states import R_ACTION_TYPE
+from .states import (
+    R_ACTION_TYPE,
+    STATE_SELECT_HOSPITAL,
+    STATE_SELECT_DEPARTMENT,
+    STATE_SELECT_DOCTOR,
+)
 from ..user_reports_add_helpers import PREDEFINED_ACTIONS
 
 logger = logging.getLogger(__name__)
@@ -452,8 +457,10 @@ async def handle_stale_callback(update: Update, context: ContextTypes.DEFAULT_TY
         from .hospital_handlers import show_hospitals_menu
         from .department_handlers import show_departments_menu
         from .doctor_handlers import show_doctor_input
-        from .states import STATE_SELECT_HOSPITAL, STATE_SELECT_DEPARTMENT, STATE_SELECT_DOCTOR
-        
+        # ⚠️ لا تُعِد استيراد STATE_* هنا: أي `from .states import X` داخل
+        # الدالة يجعل X محلياً في كامل الدالة، فيفشل استعماله في السطر
+        # الأعلى (UnboundLocalError، تقرير 2026-12-01). مستوردة أعلى الملف.
+
         if current_state == STATE_SELECT_HOSPITAL:
             await show_hospitals_menu(query.message, context)
             return STATE_SELECT_HOSPITAL

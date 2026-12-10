@@ -9,6 +9,7 @@
 import logging
 
 from telegram import Update
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes, CallbackQueryHandler, MessageHandler, filters
 
 from bot.shared_auth import is_admin
@@ -675,6 +676,16 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     try:
         await _dispatch_callback_inner(update, context, action, uid)
+    except BadRequest as exc:
+        # ضغطتان سريعتان على نفس الزر (مثلاً ▶️ في التقويم): الأولى رسمت
+        # الشاشة الجديدة، والثانية تطلب نفس المحتوى حرفياً فيرفضها تيليجرام.
+        # لا ضرر على المستخدم — الشاشة صحيحة أصلاً — فلا نسجّلها خطأً.
+        if "message is not modified" in str(exc).lower():
+            logger.debug(f"[arrivals.cb] not modified (double tap)  action={action!r}  user={uid}")
+            return
+        logger.exception(
+            f"[arrivals.cb] UNHANDLED EXCEPTION  action={action!r}  user={uid}"
+        )
     except Exception:
         logger.exception(
             f"[arrivals.cb] UNHANDLED EXCEPTION  action={action!r}  user={uid}"

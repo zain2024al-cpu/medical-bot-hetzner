@@ -89,7 +89,9 @@ async def handle_user_approval(update: Update, context: ContextTypes.DEFAULT_TYP
             # إرسال إشعار للمستخدم المقبول مع القائمة الرئيسية
             try:
                 from bot.keyboards import user_main_kb
-                from datetime import datetime
+                # ⚠️ لا `from datetime import datetime` هنا: يجعل datetime محلياً
+                # في كامل الدالة فيفشل datetime.now() أعلاه (UnboundLocalError).
+                # مستوردة أعلى الملف.
                 import hashlib
                 
                 # الحصول على رسالة ترحيبية — ✅ بتوقيت الهند (Asia/Kolkata) وليس
