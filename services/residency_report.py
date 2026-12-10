@@ -6,11 +6,15 @@
 #        نشطة ACTIVE · معلّق انتهاء EXPIRY_PENDING · قيد الانتظار SUBMITTED
 #        · تمديدات موثَّقة = من يقف الآن في ISSUED («توثيق التمديدات المصدره»)
 #   ٢) الفترة المختارة تنطبق على:
-#        • النشطة التي **تنتهي إقامتها** داخلها — مجمَّعة حسب الشهر + أسماء
+#        • (لا تنطبق على شهور الانتهاء — انظر أدناه)
 #        • من **دخل** «توثيق التمديدات» داخلها (من res_status_log)
 #        • «الملغاة من كشف العمل» = من **جُمِّد (✈️ سافر)** داخلها، ويُقارَن
 #          عددهم بعدد المغادرين (مرضى + مرافقين) من بوت المغادرة لنفس الفترة.
 #
+# ⚠️ «شهر انتهاء الإقامة» **لا يتبع الفترة** (قرار المالك 2026-12-11، بعد تقرير
+# سنة 2026 خرج فيه فارغاً لأن الإقامات تنتهي في 2027): نافذة ثابتة = الشهر
+# الحالي + 11 شهراً بعده (بتوقيت الهند). النشطة التي انتهى تاريخها قبل الشهر
+# الحالي ولم تُنقَل لـ«معلّق انتهاء» تُعَدّ منفصلة (`active_overdue`).
 # ⚠️ كل شخص (مريض أو مرافق) دورة حياة مستقلة في res_persons، لذا الأعداد
 # **أشخاص** مع تفصيل مرضى/مرافقين (parent_id فارغ = مريض).
 # ⚠️ expiry_date نصّ ISO "YYYY-MM-DD" (set_expiry_date / set_issuance_expiry).
@@ -83,8 +87,12 @@ class ResidencyReport:
     end: date
     status_counts: dict[str, Count] = field(default_factory=dict)
     frozen_total: Count = field(default_factory=Count)
-    expiring: list[Person] = field(default_factory=list)        # نشطة تنتهي في الفترة
+    expiring: list[Person] = field(default_factory=list)        # نشطة تنتهي خلال نافذة الـ12 شهراً
+    expiry_from: date | None = None                              # بداية النافذة (أول الشهر الحالي)
+    expiry_to: date | None = None                                # نهايتها (آخر الشهر الـ12)
     active_no_expiry: int = 0                                   # نشطة بلا تاريخ انتهاء
+    active_overdue: int = 0                                     # نشطة انتهت قبل الشهر الحالي
+    active_beyond: int = 0                                      # نشطة تنتهي بعد النافذة
     issued_in_period: list[Person] = field(default_factory=list)
     frozen_in_period: list[Person] = field(default_factory=list)
     departures_in_period: int = 0                               # مرضى + مرافقون
@@ -118,11 +126,24 @@ def _local_day(dt: datetime | None) -> date | None:
     return (dt + _IST).date() if dt else None
 
 
-def collect(start: date, end: date) -> ResidencyReport:
+EXPIRY_WINDOW_MONTHS = 12
+
+
+def expiry_window(today: date) -> tuple[date, date]:
+    """أول الشهر الحالي ← آخر يوم في الشهر الـ12 (الحالي محسوباً)."""
+    import calendar
+    k = today.year * 12 + (today.month - 1) + EXPIRY_WINDOW_MONTHS - 1
+    y, m = k // 12, k % 12 + 1
+    return today.replace(day=1), date(y, m, calendar.monthrange(y, m)[1])
+
+
+def collect(start: date, end: date, today: date | None = None) -> ResidencyReport:
     from db.session import SessionLocal
     from db.models import ResidencyPerson, ResidencyStatusLog
 
-    rep = ResidencyReport(start=start, end=end,
+    today = today or (datetime.utcnow() + _IST).date()
+    w_from, w_to = expiry_window(today)
+    rep = ResidencyReport(start=start, end=end, expiry_from=w_from, expiry_to=w_to,
                           status_counts={s: Count() for s, _ in MAIN_STATUSES + OTHER_STATUSES})
 
     with SessionLocal() as s:
@@ -158,7 +179,11 @@ def collect(start: date, end: date) -> ResidencyReport:
                 exp = _parse_day(p.expiry_date)
                 if exp is None:
                     rep.active_no_expiry += 1
-                elif start <= exp <= end:
+                elif exp < w_from:
+                    rep.active_overdue += 1
+                elif exp > w_to:
+                    rep.active_beyond += 1
+                else:
                     rep.expiring.append(person(p, exp))
 
             if p.status == ISSUED:
@@ -186,6 +211,21 @@ def period_label(start: date, end: date) -> str:
 def build_filename(start: date, end: date, ext: str) -> str:
     span = start.isoformat() if start == end else f"{start.isoformat()}_{end.isoformat()}"
     return f"تقرير_الإقامات_{span}.{ext}"
+
+
+def _expiry_note(rep: ResidencyReport) -> str:
+    """سطر الشرح تحت عنوان شهور الانتهاء — مشترك بين PDF وExcel."""
+    parts = [f"الأشهر الـ{EXPIRY_WINDOW_MONTHS} القادمة"
+             f" ({month_label(rep.expiry_from.year, rep.expiry_from.month)}"
+             f" — {month_label(rep.expiry_to.year, rep.expiry_to.month)})،"
+             f" بغضّ النظر عن الفترة المختارة"]
+    if rep.active_overdue:
+        parts.append(f"نشطة انتهى تاريخها ولم تُنقَل: {rep.active_overdue}")
+    if rep.active_beyond:
+        parts.append(f"تنتهي بعد ذلك: {rep.active_beyond}")
+    if rep.active_no_expiry:
+        parts.append(f"بلا تاريخ انتهاء مسجَّل: {rep.active_no_expiry}")
+    return "  ·  ".join(parts)
 
 
 def _match_note(rep: ResidencyReport) -> str:
@@ -300,9 +340,7 @@ def build_pdf(rep: ResidencyReport) -> io.BytesIO:
     story.append(Spacer(1, 0.25 * cm))
     story.append(table(cols, _other_rows(rep), [0.52, 0.16, 0.16, 0.16]))
 
-    section("الحالات النشطة — شهر انتهاء الإقامة",
-            f"النشطة التي تنتهي إقامتها خلال الفترة"
-            + (f"  ·  نشطة بلا تاريخ انتهاء مسجَّل: {rep.active_no_expiry}" if rep.active_no_expiry else ""))
+    section("الحالات النشطة — شهر انتهاء الإقامة", _expiry_note(rep))
     by_month = rep.expiring_by_month()
     if by_month:
         story.append(table(["الشهر", "مرضى", "مرافقون", "الإجمالي"],
@@ -313,7 +351,10 @@ def build_pdf(rep: ResidencyReport) -> io.BytesIO:
                                       sum(c for _, _, c in by_month),
                                       len(rep.expiring)]))
         story.append(Spacer(1, 0.25 * cm))
-    people(rep.expiring, "تاريخ الانتهاء")
+    if rep.expiring:
+        people(rep.expiring, "تاريخ الانتهاء")
+    else:
+        story.append(Paragraph(ar("لا توجد إقامات نشطة تنتهي خلال هذه الأشهر."), sub))
 
     section("التمديدات الموثَّقة خلال الفترة",
             "من دخل «توثيق التمديدات المصدرة» خلال الفترة وما زال فيها")
@@ -391,18 +432,21 @@ def build_excel(rep: ResidencyReport) -> io.BytesIO:
     for r in _other_rows(rep):
         put(ws, r, right_cols=(0,))
     ws.append([])
-    put(ws, ["شهر الانتهاء (النشطة)", "مرضى", "مرافقون", "الإجمالي"], hdr=True)
+    put(ws, ["شهر الانتهاء (النشطة) — الأشهر الـ12 القادمة", "مرضى", "مرافقون", "الإجمالي"], hdr=True)
     for m, p, c in rep.expiring_by_month():
         put(ws, [m, p, c, p + c], right_cols=(0,))
-    if rep.active_no_expiry:
-        put(ws, ["نشطة بلا تاريخ انتهاء مسجَّل", "", "", rep.active_no_expiry], right_cols=(0,))
+    for label, n in (("نشطة انتهى تاريخها ولم تُنقَل", rep.active_overdue),
+                     ("نشطة تنتهي بعد الأشهر الـ12", rep.active_beyond),
+                     ("نشطة بلا تاريخ انتهاء مسجَّل", rep.active_no_expiry)):
+        if n:
+            put(ws, [label, "", "", n], right_cols=(0,))
     ws.append([])
     put(ws, ["المقارنة مع المغادرين", "", "", ""], hdr=True)
     put(ws, ["الملغاة من كشف العمل (سافروا) في الفترة", "", "", len(rep.frozen_in_period)], right_cols=(0,))
     put(ws, ["المغادرون في الفترة (مرضى + مرافقون)", "", "", rep.departures_in_period], right_cols=(0,))
     put(ws, [_match_note(rep), "", "", ""], bold=True, right_cols=(0,))
 
-    for title, lst, dt in (("تنتهي في الفترة", rep.expiring, "تاريخ الانتهاء"),
+    for title, lst, dt in (("تنتهي خلال 12 شهرا", rep.expiring, "تاريخ الانتهاء"),
                            ("تمديدات موثقة", rep.issued_in_period, "تاريخ التوثيق"),
                            ("الملغاة (سافروا)", rep.frozen_in_period, "تاريخ الإلغاء")):
         ws = sheet(title, 5, period, [6, 14, 30, 10, 30])

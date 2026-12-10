@@ -45,7 +45,8 @@ def _seed(SL):
         a = RP(name="مريض أ", status="ACTIVE", expiry_date="2026-12-20")
         s.add(a); s.flush()
         s.add(RP(name="مرافق أ", parent_id=a.id, status="ACTIVE", expiry_date="2027-01-05"))
-        s.add(RP(name="مريض ب", status="ACTIVE", expiry_date="2027-03-01"))   # خارج الفترة
+        s.add(RP(name="مريض ب", status="ACTIVE", expiry_date="2028-03-01"))   # بعد الـ12 شهراً
+        s.add(RP(name="متأخر", status="ACTIVE", expiry_date="2026-10-01"))    # انتهى ولم يُنقَل
         s.add(RP(name="مريض ج", status="ACTIVE", expiry_date=""))             # بلا انتهاء
         s.add(RP(name="مريض د", status="EXPIRY_PENDING"))
         s.add(RP(name="مريض هـ", status="SUBMITTED"))
@@ -63,9 +64,12 @@ def _seed(SL):
 def test_collect(mem_db):
     from services.residency_report import collect
     _seed(mem_db)
-    rep = collect(date(2026, 12, 1), date(2027, 1, 31))
+    today = date(2026, 12, 11)
+    rep = collect(date(2026, 12, 1), date(2027, 1, 31), today=today)
     c = rep.status_counts
-    assert (c["ACTIVE"].patients, c["ACTIVE"].companions) == (3, 1)   # المجمَّد مستبعد
+    assert (c["ACTIVE"].patients, c["ACTIVE"].companions) == (4, 1)   # المجمَّد مستبعد
+    assert (rep.expiry_from, rep.expiry_to) == (date(2026, 12, 1), date(2027, 11, 30))
+    assert rep.active_overdue == 1 and rep.active_beyond == 1
     assert c["EXPIRY_PENDING"].total == 1 and c["SUBMITTED"].total == 1 and c["ISSUED"].total == 1
     assert rep.active_no_expiry == 1
     assert [(p.name, p.day) for p in rep.expiring] == [
@@ -77,24 +81,27 @@ def test_collect(mem_db):
     assert rep.frozen_total.total == 1
     assert rep.departures_in_period == 2 and not rep.frozen_matches_departures
 
-    # فترة لا تشمل شيئاً من الأحداث
-    rep2 = collect(date(2025, 1, 1), date(2025, 1, 31))
-    assert rep2.expiring == [] and rep2.frozen_in_period == [] and rep2.issued_in_period == []
-    assert rep2.status_counts["ACTIVE"].total == 4                       # اللقطة لا تتأثر
+    # فترة قديمة: التمديدات والإلغاء فارغان، لكن شهور الانتهاء **لا تتبع الفترة**
+    rep2 = collect(date(2025, 1, 1), date(2025, 1, 31), today=today)
+    assert rep2.frozen_in_period == [] and rep2.issued_in_period == []
+    assert [p.name for p in rep2.expiring] == ["مريض أ", "مرافق أ"]
+    assert rep2.status_counts["ACTIVE"].total == 5                       # اللقطة لا تتأثر
 
 
 def test_pdf_and_excel(mem_db):
     from openpyxl import load_workbook
     from services import residency_report as rr
     _seed(mem_db)
-    rep = rr.collect(date(2026, 12, 1), date(2027, 1, 31))
+    rep = rr.collect(date(2026, 12, 1), date(2027, 1, 31), today=date(2026, 12, 11))
     assert rr.build_pdf(rep).getvalue().startswith(b"%PDF")
     wb = load_workbook(io.BytesIO(rr.build_excel(rep).getvalue()))
-    assert wb.sheetnames == ["الملخص", "تنتهي في الفترة", "تمديدات موثقة", "الملغاة (سافروا)"]
+    assert wb.sheetnames == ["الملخص", "تنتهي خلال 12 شهرا", "تمديدات موثقة", "الملغاة (سافروا)"]
     vals = [r for r in wb["الملخص"].iter_rows(values_only=True)]
-    assert ("حالات الإقامة النشطة (إقامات سارية)", 3, 1, 4) in vals
+    assert ("حالات الإقامة النشطة (إقامات سارية)", 4, 1, 5) in vals
+    assert ("نشطة انتهى تاريخها ولم تُنقَل", None, None, 1) in vals
+    assert "بغضّ النظر عن الفترة" in rr._expiry_note(rep)
     # تقرير فارغ لا يُسقط المولّدين
-    empty = rr.collect(date(2020, 1, 1), date(2020, 1, 2))
+    empty = rr.collect(date(2020, 1, 1), date(2020, 1, 2), today=date(2020, 1, 1))
     rr.build_pdf(empty); rr.build_excel(empty)
 
 

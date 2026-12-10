@@ -77,7 +77,8 @@ def period_range(period: str, today: date | None = None) -> tuple[date, date] | 
 def build_period_menu() -> tuple[str, InlineKeyboardMarkup]:
     text = (f"{_DIVIDER}\n🪪  **تقرير الإقامات**\n\n"
             "يشمل: النشطة · المعلّقة · قيد الانتظار · التمديدات الموثَّقة،\n"
-            "وشهور انتهاء الإقامات، والحالات الملغاة (سافروا) مقارنةً بالمغادرين.\n\n"
+            "وشهور انتهاء الإقامات (الأشهر الـ12 القادمة دائماً)،\n"
+            "والفترة تحدد: التمديدات الموثَّقة والملغاة (سافروا) مقارنةً بالمغادرين.\n\n"
             "اختر الفترة:")
     rows = [[InlineKeyboardButton(lbl, callback_data=f"{PFX}:p:{p}")]
             for p, lbl in _PERIOD_LABELS.items()]
@@ -206,7 +207,7 @@ async def _send_report(update, context, fmt: str, start: date, end: date) -> Non
         f"🪪 تقرير الإقامات\n🗓️ {rr.period_label(start, end)}\n"
         f"🟢 نشطة: {c['ACTIVE'].total} · 🔴 معلّقة: {c['EXPIRY_PENDING'].total}"
         f" · 🔵 قيد الانتظار: {c['SUBMITTED'].total} · 🟣 تمديدات: {c['ISSUED'].total}\n"
-        f"⏳ تنتهي في الفترة: {len(rep.expiring)} · ✈️ ملغاة: {len(rep.frozen_in_period)}"
+        f"⏳ تنتهي خلال 12 شهراً: {len(rep.expiring)} · ✈️ ملغاة: {len(rep.frozen_in_period)}"
         f" / مغادرون: {rep.departures_in_period}"
         f"{' ✅' if rep.frozen_matches_departures else ' ⚠️'}"
     )
