@@ -21,11 +21,12 @@ from shared.result_router import register as _register_route
 from modules.general_services.views import parse_date_input, build_gs_menu
 from modules.general_services.constants import (
     ESCORT_ENTITY_MAP, ESCORT_ENTITY_OTHER_ID,
+    CITY_MAP, CITY_OTHER_ID,
 )
 from modules.general_services.arrivals.session import (
     ArrivalSession,
     STEP_DATE, STEP_DATE_CUSTOM,
-    STEP_P_NAME, STEP_P_ARRIVAL_DATE, STEP_P_PASSPORT_EXPIRY, STEP_P_VISA_EXPIRY,
+    STEP_P_NAME, STEP_P_ARRIVAL_DATE, STEP_P_CITY, STEP_P_PASSPORT_EXPIRY, STEP_P_VISA_EXPIRY,
     STEP_P_HAS_COMPANION, STEP_P_PASSPORT, STEP_P_VISA, STEP_P_ENTRY_STAMP, STEP_P_TICKETS,
     STEP_P_RESIDENCE, STEP_P_RESIDENCE_EXPIRY, STEP_P_INDIV_NOTES, STEP_P_SERVICES,
     STEP_P_ESCORT_ENTITY, STEP_P_RESIDENCE_ADDRESS,
@@ -40,6 +41,7 @@ from modules.general_services.arrivals.views import (
     GSA, GS,
     build_date_prompt, build_date_calendar_prompt,
     build_p_arrival_date_prompt, build_p_passport_expiry_prompt, build_p_visa_expiry_prompt,
+    build_p_city_prompt, build_p_city_manual_prompt,
     build_p_has_companion_prompt,
     build_p_passport_prompt, build_p_visa_prompt,
     build_p_entry_stamp_prompt, build_p_tickets_prompt,
@@ -103,6 +105,8 @@ _PHOTO_STEPS = {
 # مستثناة: تُعالَج عبر أزرار التقويم (callbacks) فقط.
 _TEXT_STEPS = {
     STEP_DATE_CUSTOM,
+    STEP_P_CITY,          # "مدينة أخرى" — كتابة يدوية
+
     STEP_P_INDIV_NOTES,
     STEP_P_SERVICES,
     STEP_P_ESCORT_ENTITY,
@@ -209,6 +213,16 @@ async def _show_p_name(update, context, session):
 
 async def _show_p_arrival_date(update, context, session):
     text, kb = build_p_arrival_date_prompt(session)
+    await _safe_edit(update, text, kb)
+
+
+async def _show_p_city(update, context, session):
+    text, kb = build_p_city_prompt(session)
+    await _safe_edit(update, text, kb)
+
+
+async def _show_p_city_manual(update, context, session):
+    text, kb = build_p_city_manual_prompt(session)
     await _safe_edit(update, text, kb)
 
 
@@ -370,6 +384,7 @@ async def _show_review(update, context, session):
 # (_P_EDIT_FIELDS/_C_EDIT_FIELDS) — مصدر واحد كي لا ينحرف الاسم عن الخطوة.
 _P_FIELD_STEP: dict[str, str] = {
     "arrival":    STEP_P_ARRIVAL_DATE,
+    "city":       STEP_P_CITY,
     "pexp":       STEP_P_PASSPORT_EXPIRY,
     "vexp":       STEP_P_VISA_EXPIRY,
     "pass":       STEP_P_PASSPORT,
@@ -394,6 +409,7 @@ _C_FIELD_STEP: dict[str, str] = {
 }
 _STEP_SHOW_FUNC = {
     STEP_P_ARRIVAL_DATE:      _show_p_arrival_date,
+    STEP_P_CITY:              _show_p_city,
     STEP_P_PASSPORT_EXPIRY:   _show_p_passport_expiry,
     STEP_P_VISA_EXPIRY:       _show_p_visa_expiry,
     STEP_P_PASSPORT:          _show_p_passport,
@@ -704,7 +720,7 @@ async def _dispatch_callback_inner(
 
     if action == "main":
         logger.info(f"[arrivals.cb] NAV → main GS menu  user={uid}")
-        text, kb = build_gs_menu()
+        text, kb = build_gs_menu(uid)
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
         return
 
@@ -1019,10 +1035,11 @@ async def _dispatch_callback_inner(
             session.current_patient["arrival_date"] = dt.strftime("%d/%m/%Y")
             if session.edit_from_review:
                 await _finish_field_edit(update, context, session); return
-            session.step = STEP_P_PASSPORT_EXPIRY
+            # ✅ المدينة تلي تاريخ الوصول مباشرة
+            session.step = STEP_P_CITY
             session.save(context.user_data)
-            logger.info(f"[arrivals.cb] cal_pick p_arrival_date={dt.date()} → STEP_P_PASSPORT_EXPIRY  user={uid}")
-            await _show_p_passport_expiry(update, context, session)
+            logger.info(f"[arrivals.cb] cal_pick p_arrival_date={dt.date()} → STEP_P_CITY  user={uid}")
+            await _show_p_city(update, context, session)
         elif session.step == STEP_P_PASSPORT_EXPIRY:
             session.current_patient["passport_expiry"] = dt.strftime("%d/%m/%Y")
             if session.edit_from_review:
@@ -1156,9 +1173,56 @@ async def _dispatch_callback_inner(
         session.current_patient["arrival_date"] = ""
         if session.edit_from_review:
             await _finish_field_edit(update, context, session); return
+        session.step = STEP_P_CITY
+        session.save(context.user_data)
+        await _show_p_city(update, context, session)
+        return
+
+    # ── City (بعد تاريخ الوصول) ────────────────────────────────────────────────
+    if action.startswith("p_city_"):
+        session = ArrivalSession.load(context.user_data)
+        if session is None:
+            await _cancel(update, context); return
+        cid = action[len("p_city_"):]     # "city_blr" / "city_maa" / "city_other"
+        if cid == CITY_OTHER_ID:
+            # "أخرى" → كتابة يدوية؛ الخطوة تبقى STEP_P_CITY فيلتقطها معالج النص.
+            session.step = STEP_P_CITY
+            session.save(context.user_data)
+            logger.info(f"[arrivals.cb] p_city other → manual entry  user={uid}")
+            await _show_p_city_manual(update, context, session)
+            return
+        label = CITY_MAP.get(cid, "")
+        if not label:
+            logger.warning(f"[arrivals.cb] unknown city id={cid!r}  user={uid}")
+            return
+        session.current_patient["city"] = label
+        if session.edit_from_review:
+            await _finish_field_edit(update, context, session); return
+        session.step = STEP_P_PASSPORT_EXPIRY
+        session.save(context.user_data)
+        logger.info(f"[arrivals.cb] p_city={label!r} → STEP_P_PASSPORT_EXPIRY  user={uid}")
+        await _show_p_passport_expiry(update, context, session)
+        return
+
+    if action == "skip_p_city":
+        session = ArrivalSession.load(context.user_data)
+        if session is None:
+            await _cancel(update, context); return
+        session.current_patient["city"] = ""
+        if session.edit_from_review:
+            await _finish_field_edit(update, context, session); return
         session.step = STEP_P_PASSPORT_EXPIRY
         session.save(context.user_data)
         await _show_p_passport_expiry(update, context, session)
+        return
+
+    if action == "back_p_city":
+        session = ArrivalSession.load(context.user_data)
+        if session is None:
+            await _cancel(update, context); return
+        session.step = STEP_P_CITY
+        session.save(context.user_data)
+        await _show_p_city(update, context, session)
         return
 
     if action == "skip_p_passport_expiry":
@@ -1889,6 +1953,7 @@ async def _dispatch_callback_inner(
             body += [
                 f"*{i + 1}.  {p.get('name', '—')}*",
                 "",
+                f"   🏙️ *المدينة:*  {_val(p.get('city'))}",
                 f"   📋 *انتهاء التأشيرة:*  {_val(p.get('visa_expiry'))}",
                 f"   🛂 *انتهاء الجواز:*  {_val(p.get('passport_expiry'))}",
                 f"   🪪 *انتهاء الإقامة:*  {_val(p.get('residence_expiry'))}",
@@ -2040,6 +2105,22 @@ async def _handle_text_input(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 f"[arrivals.text] EXCEPTION in STEP_DATE_CUSTOM"
                 f"  session=({_session_debug_str(session)})  user={uid}"
             )
+        return
+
+    # ✅ "مدينة أخرى" — كتابة يدوية لاسم المدينة
+    if step == STEP_P_CITY:
+        try:
+            if not text:
+                await _show_p_city_manual(update, context, session); return
+            session.current_patient["city"] = text[:100]
+            if session.edit_from_review:
+                await _finish_field_edit(update, context, session); return
+            session.step = STEP_P_PASSPORT_EXPIRY
+            session.save(context.user_data)
+            logger.info(f"[arrivals.text] p_city manual={text[:40]!r} → STEP_P_PASSPORT_EXPIRY  user={uid}")
+            await _show_p_passport_expiry(update, context, session)
+        except Exception:
+            logger.exception(f"[arrivals.text] EXCEPTION in STEP_P_CITY  user={uid}")
         return
 
     # ✅ كتلة الختام لكل مريض:

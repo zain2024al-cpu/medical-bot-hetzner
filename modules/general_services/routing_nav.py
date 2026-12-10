@@ -32,7 +32,7 @@ async def _dispatch_gs_nav(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
     if action == "main":
         from modules.general_services.views import build_gs_menu
-        text, kb = build_gs_menu()
+        text, kb = build_gs_menu(_uid)
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
         return
 
@@ -50,6 +50,12 @@ async def _dispatch_gs_nav(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         from modules.general_services.departures.views import build_departures_menu
         text, kb = build_departures_menu()
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+        return
+
+    if action == "reports":
+        # 📊 للأدمن وحده — show_reports_menu يعيد فحص is_admin بنفسه
+        from modules.general_services.reports.flow import show_reports_menu
+        await show_reports_menu(update, context)
         return
 
     if action == "public_services":

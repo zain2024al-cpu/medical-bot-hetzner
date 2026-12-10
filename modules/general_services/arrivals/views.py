@@ -9,6 +9,7 @@ from modules.general_services.views import (
 )
 from modules.general_services.constants import (
     ESCORT_ENTITY_MAP, ESCORT_ENTITY_OTHER_ID,
+    CITY_MAP, CITY_OTHER_ID,
 )
 from modules.general_services.staff import get_staff_map
 
@@ -129,6 +130,58 @@ def build_p_arrival_date_prompt(session: ArrivalSession) -> tuple[str, InlineKey
     return "\n".join(lines), kb
 
 
+def build_p_city_prompt(session: ArrivalSession) -> tuple[str, InlineKeyboardMarkup]:
+    """
+    ✅ مدينة إقامة المريض — المرافقون يتبعونه، والمغادرة ترثها من هنا.
+    تُستعمَل في تقارير الخدمات العامة (عدد الواصلين/المغادرين لكل مدينة).
+    """
+    idx  = session.patient_index + 1
+    name = session.current_patient.get("name", "—")
+    lines = [
+        _DIVIDER,
+        f"🏙️  **المريض {idx} — المدينة**",
+        "",
+        f"المريض: {name}",
+        _THIN,
+        "",
+        "اختر مدينة إقامة المريض (ومرافقيه):",
+    ]
+    rows = [
+        [InlineKeyboardButton(label, callback_data=f"{GSA}:p_city_{cid}")]
+        for cid, label in CITY_MAP.items()
+    ]
+    rows.append([
+        InlineKeyboardButton("✏️ مدينة أخرى (كتابة يدوية)",
+                             callback_data=f"{GSA}:p_city_{CITY_OTHER_ID}")
+    ])
+    rows.append([
+        InlineKeyboardButton("⏭️ تخطي", callback_data=f"{GSA}:skip_p_city"),
+        InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GSA}:back_p_arrival_date"),
+        InlineKeyboardButton("❌ إلغاء", callback_data=f"{GS}:arrivals"),
+    ])
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
+
+
+def build_p_city_manual_prompt(session: ArrivalSession) -> tuple[str, InlineKeyboardMarkup]:
+    """شاشة الكتابة اليدوية بعد "مدينة أخرى" (الخطوة تبقى STEP_P_CITY)."""
+    idx  = session.patient_index + 1
+    name = session.current_patient.get("name", "—")
+    lines = [
+        _DIVIDER,
+        f"🏙️  **المريض {idx} — المدينة**",
+        "",
+        f"المريض: {name}",
+        _THIN,
+        "",
+        "✏️ اكتب اسم المدينة:",
+    ]
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GSA}:back_p_city"),
+        InlineKeyboardButton("❌ إلغاء", callback_data=f"{GS}:arrivals"),
+    ]])
+    return "\n".join(lines), kb
+
+
 def build_p_passport_expiry_prompt(session: ArrivalSession) -> tuple[str, InlineKeyboardMarkup]:
     idx  = session.patient_index + 1
     name = session.current_patient.get("name", "—")
@@ -145,7 +198,8 @@ def build_p_passport_expiry_prompt(session: ArrivalSession) -> tuple[str, Inline
         [InlineKeyboardButton("📆 اختيار من التقويم", callback_data=f"{GSA}:p_passport_expiry_cal")],
         [
             InlineKeyboardButton("⏭️ تخطي", callback_data=f"{GSA}:skip_p_passport_expiry"),
-            InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GSA}:back_p_arrival_date"),
+            # ✅ المدينة تسبق انتهاء الجواز الآن
+            InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GSA}:back_p_city"),
         ],
         [InlineKeyboardButton("❌ إلغاء", callback_data=f"{GS}:arrivals")],
     ])
@@ -793,6 +847,7 @@ def build_review(session: ArrivalSession) -> tuple[str, InlineKeyboardMarkup]:
             "",
             f"*{i + 1}.* {pname}",
             f"   🤝 مرافقون: {len(comps)}",
+            f"   🏙️ المدينة: {p.get('city') or _NONE}",
         ] + _individual_detail_lines(p, is_companion=False) + [
             f"   📝 ملاحظات: {p.get('notes') or 'لا توجد'}",
             # ✅ ملاحظات → الجهة الموصلة → المختص — نفس ترتيب كتلة الختام
@@ -833,6 +888,7 @@ def build_review(session: ArrivalSession) -> tuple[str, InlineKeyboardMarkup]:
 # التوجيه بـflow.py (_P_FIELD_ROUTES/_C_FIELD_ROUTES)، فالمصدر واحد للاثنين.
 _P_EDIT_FIELDS: list[tuple[str, str]] = [
     ("📅 تاريخ الوصول",       "arrival"),
+    ("🏙️ المدينة",            "city"),
     ("🛂 انتهاء الجواز",      "pexp"),
     ("📋 انتهاء التأشيرة",    "vexp"),
     ("🛂 صورة الجواز",        "pass"),

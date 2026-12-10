@@ -7,6 +7,31 @@ from dataclasses import dataclass
 logger = logging.getLogger(__name__)
 
 
+def session_date_to_local(iso_value: str):
+    """
+    يحوّل تاريخ جلسة الخدمات العامة (`session.created_at`) إلى **يوم محلي**
+    (بتوقيت الهند) كـdatetime عند منتصف الليل.
+
+    ⚠️ القيمة تأتي بصيغتين مختلفتين من نفس الحقل:
+      • "✅ اليوم"  → `datetime.utcnow().isoformat()` — وقت UTC فعلي بساعات
+        ودقائق، فيُحوَّل لتوقيت الهند أولاً (UTC+5:30) وإلا سقطت مغادرة
+        ما بعد منتصف الليل محلياً على اليوم السابق.
+      • التقويم/الكتابة → `datetime(y, m, d).isoformat()` — يوم محلي أصلاً
+        (الساعة 00:00 بالضبط)، فلا يُزاح.
+    يُرجع None إن تعذّر التحليل (لا يُسقِط الحفظ).
+    """
+    from datetime import datetime, timedelta
+    try:
+        dt = datetime.fromisoformat(str(iso_value))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is not None:
+        dt = dt.replace(tzinfo=None)
+    if (dt.hour, dt.minute, dt.second, dt.microsecond) != (0, 0, 0, 0):
+        dt = dt + timedelta(hours=5, minutes=30)
+    return datetime(dt.year, dt.month, dt.day)
+
+
 @dataclass
 class SavedDepartureRecord:
     record_id:        int
@@ -26,6 +51,7 @@ def save_departure_record(
     specialist_id:       str,
     specialist_label:    str,
     created_by:          int | None,
+    departure_date:      str | None = None,   # session.created_at (اليوم/التقويم)
 ) -> SavedDepartureRecord:
     from db.session import get_db
     from db.models import DepartureRecord
@@ -44,6 +70,7 @@ def save_departure_record(
             specialist_id=       specialist_id,
             specialist_label=    specialist_label,
             created_by=          created_by,
+            departure_date=      session_date_to_local(departure_date) if departure_date else None,
         )
         db.add(record)
         db.flush()

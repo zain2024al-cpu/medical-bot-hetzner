@@ -31,6 +31,18 @@ ESCORT_ENTITY_MAP: dict[str, str] = {
 # مُعرّف خيار "أخرى" — يفتح شاشة الكتابة اليدوية بدل الحفظ المباشر.
 ESCORT_ENTITY_OTHER_ID = "ee_other"
 
+# ── City ("المدينة") options ─────────────────────────────────────────────────
+# مدينة إقامة المريض — تُسأل في الواصلين بعد تاريخ الوصول، ويرثها المرافقون
+# والمغادرة. تُحفَظ **التسمية** نفسها (لا المعرِّف) في ArrivalPatient.city
+# ليظهر النص كما هو في التقارير بلا جدول ترجمة. "أخرى" ⇒ كتابة يدوية.
+CITY_MAP: dict[str, str] = {
+    "city_blr": "بنغالور",
+    "city_maa": "تشناي",
+}
+CITY_OTHER_ID = "city_other"
+# تسمية ما لا مدينة له (سجلات أقدم من الحقل، أو تخطٍّ) في التقارير.
+CITY_UNKNOWN_LABEL = "غير محددة"
+
 # ── Public service type options (multiselect) ─────────────────────────────────
 PUBLIC_SERVICE_OPTIONS: list[Option] = [
     Option(id="ps_visa",      label="معاملة تأشيرة"),

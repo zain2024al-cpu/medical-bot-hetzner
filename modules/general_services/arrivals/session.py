@@ -15,6 +15,8 @@ STEP_DATE_CUSTOM        = "date_custom"
 STEP_P_NAME             = "p_name"
 # ✅ حقول فردية جديدة (جولة توسيع تدفق الواصلين — اختيار إلزامي من السجل)
 STEP_P_ARRIVAL_DATE     = "p_arrival_date"
+# ✅ مدينة الإقامة — بعد تاريخ الوصول مباشرة (أزرار + كتابة يدوية لـ"أخرى").
+STEP_P_CITY             = "p_city"
 STEP_P_PASSPORT_EXPIRY  = "p_passport_expiry"
 STEP_P_VISA_EXPIRY      = "p_visa_expiry"
 STEP_P_HAS_COMPANION    = "p_has_companion"

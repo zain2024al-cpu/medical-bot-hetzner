@@ -623,6 +623,11 @@ class ArrivalPatient(Base):
     # ✅ المختص أصبح لكل مريض (كان عموداً واحداً على ArrivalBatch للدفعة كلها)
     specialist_id       = Column(String(50),  nullable=True)
     specialist_label    = Column(String(255), nullable=True)
+    # ✅ مدينة الإقامة (بنغالور/تشناي/نص يدوي) — تُسأل بعد تاريخ الوصول،
+    # ومرافقو المريض يتبعونه فيها. المغادرة تقرؤها من هنا عبر
+    # arrival_patient_ids (لا سؤال مكرَّر). NULL للسجلات الأقدم من الحقل
+    # ⇒ تظهر في تقارير الخدمات العامة "غير محددة".
+    city                = Column(String(100), nullable=True, index=True)
 
 
 class ArrivalCompanion(Base):
@@ -673,6 +678,10 @@ class DepartureRecord(Base):
     created_by       = Column(Integer, nullable=True, index=True)
     created_at       = Column(DateTime, default=datetime.utcnow, index=True, nullable=True)
     updated_at       = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True)
+    # ✅ تاريخ المغادرة الذي **اختاره المستخدم** (اليوم/التقويم). كان يُستعمَل
+    # للنشر فقط ولا يُحفَظ، فـcreated_at (لحظة الحفظ) كان المصدر الوحيد —
+    # ويخطئ حين يُسجَّل السفر بأثر رجعي. NULL للسجلات القديمة ⇒ created_at.
+    departure_date   = Column(DateTime, nullable=True, index=True)
 
 
 # ================================================

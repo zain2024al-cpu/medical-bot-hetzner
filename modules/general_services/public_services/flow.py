@@ -206,7 +206,7 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
 
     if action == "main":
-        text, kb = build_gs_menu()
+        text, kb = build_gs_menu(query.from_user.id if query.from_user else None)
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
         return
 

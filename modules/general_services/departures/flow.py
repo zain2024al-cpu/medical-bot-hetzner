@@ -215,7 +215,7 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
 
     if action == "main":
-        text, kb = build_gs_menu()
+        text, kb = build_gs_menu(query.from_user.id if query.from_user else None)
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
         return
 
@@ -412,6 +412,8 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 specialist_id=       session.specialist_id,
                 specialist_label=    session.specialist_label,
                 created_by=          update.effective_user.id if update.effective_user else None,
+                # ✅ التاريخ المختار فعلاً — كان يُستعمَل للنشر فقط ولا يُحفَظ
+                departure_date=      session.created_at,
             )
             if session.arrival_patient_ids:
                 mark_patients_departed(session.arrival_patient_ids, saved.record_id)

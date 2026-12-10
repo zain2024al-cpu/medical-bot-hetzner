@@ -195,10 +195,14 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                 _add_column_if_missing(conn, "gs_arrival_patients", ap_cols, "services_provided",   "TEXT")
                 _add_column_if_missing(conn, "gs_arrival_patients", ap_cols, "escort_entity",       "VARCHAR(255)")
                 _add_column_if_missing(conn, "gs_arrival_patients", ap_cols, "residence_address",   "TEXT")
+                # ✅ مدينة الإقامة — لتقارير الخدمات العامة (2026-12-11)
+                _add_column_if_missing(conn, "gs_arrival_patients", ap_cols, "city",                "VARCHAR(100)")
 
             if _table_exists(conn, "gs_departure_records"):
                 dr_cols = _table_columns(conn, "gs_departure_records")
                 _add_column_if_missing(conn, "gs_departure_records", dr_cols, "arrival_patient_ids", "TEXT")
+                # ✅ تاريخ المغادرة المختار فعلاً (كان لا يُحفَظ) — 2026-12-11
+                _add_column_if_missing(conn, "gs_departure_records", dr_cols, "departure_date",      "DATETIME")
 
             if _table_exists(conn, "gs_arrival_companions"):
                 ac_cols = _table_columns(conn, "gs_arrival_companions")

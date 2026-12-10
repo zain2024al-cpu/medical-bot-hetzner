@@ -53,4 +53,8 @@ def register_all(app) -> None:
     reg_public(app)
     reg_pub_routes()
 
+    # ── Reports (📊) — للأدمن وحده ─────────────────────────────────────────────
+    from modules.general_services.reports.flow import register_handlers as reg_reports
+    reg_reports(app)
+
     logger.info("[general_services] all handlers and result routes registered")

@@ -65,6 +65,8 @@ def save_arrival_batch(
                 # لمختص الدفعة فقط للجلسات القديمة التي لم تسأله لكل مريض.
                 specialist_id=        p.get("specialist_id") or specialist_id,
                 specialist_label=     p.get("specialist_label") or specialist_label,
+                # ✅ مدينة الإقامة — فراغ (تخطٍّ) يُحفَظ NULL ليُعرَض "غير محددة"
+                city=                 (p.get("city") or "").strip() or None,
             )
             db.add(patient_row)
             db.flush()

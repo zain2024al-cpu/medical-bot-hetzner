@@ -64,15 +64,24 @@ def parse_date_input(text: str) -> datetime | None:
 
 # ── Main GS menu ──────────────────────────────────────────────────────────────
 
-def build_gs_menu() -> tuple[str, InlineKeyboardMarkup]:
+def build_gs_menu(user_id: int | None = None) -> tuple[str, InlineKeyboardMarkup]:
+    """
+    ✅ `user_id` يقرّر ظهور زر "📊 التقارير" — **للأدمن وحده** (قرار المالك
+    2026-12-11). الزر مخفيّ لغيره، والحماية الفعلية ليست في الإخفاء: كل
+    معالِج تقارير (`gs:reports` و`gsr:*`) يعيد فحص is_admin بنفسه.
+    """
     text = (
         f"{_DIVIDER}\n"
         f"🔧  **الخدمات العامة**\n\n"
         "اختر القسم:"
     )
-    kb = InlineKeyboardMarkup([
+    rows = [
         [InlineKeyboardButton("🛬 الوصول",                callback_data=f"{GS}:arrivals")],
         [InlineKeyboardButton("🛫 المغادرة",              callback_data=f"{GS}:departures")],
         [InlineKeyboardButton("🧾 الخدمات العامة",        callback_data=f"{GS}:public_services")],
-    ])
-    return text, kb
+    ]
+    if user_id is not None:
+        from bot.shared_auth import is_admin
+        if is_admin(user_id):
+            rows.append([InlineKeyboardButton("📊 التقارير", callback_data=f"{GS}:reports")])
+    return text, InlineKeyboardMarkup(rows)

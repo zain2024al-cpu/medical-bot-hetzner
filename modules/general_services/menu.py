@@ -30,7 +30,7 @@ async def _handle_gs_button(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     logger.info(f"[general_services] {_BUTTON!r} pressed  user={tg_id}")
     from modules.general_services.views import build_gs_menu
-    text, kb = build_gs_menu()
+    text, kb = build_gs_menu(tg_id)
     await update.message.reply_text(text, reply_markup=kb, parse_mode="Markdown")
 
 
