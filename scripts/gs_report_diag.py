@@ -52,3 +52,12 @@ for label, (s, e) in {"كل الوقت": (date(2000, 1, 1), date(2100, 1, 1)),
                       "هذا الشهر": (date.today().replace(day=1), date.today())}.items():
     secs = collect("both", s, e)
     print(f"  {label}: " + " · ".join(f"{x.title}={x.total_patients}" for x in secs))
+
+print("\n— توزيع تسجيل الواصلين حسب الدفعة —")
+with engine.connect() as c:
+    q = text("""
+        SELECT p.batch_id, date(p.created_at) AS d, COUNT(*) AS n,
+               SUM(CASE WHEN TRIM(COALESCE(p.arrival_date,''))='' THEN 1 ELSE 0 END) AS no_date
+        FROM gs_arrival_patients p GROUP BY p.batch_id, d ORDER BY d""")
+    for b, d, n, nd in c.execute(q):
+        print(f"  دفعة {b}: سُجِّلت {d} (UTC) · {n} مريض · بلا تاريخ وصول: {nd}")
