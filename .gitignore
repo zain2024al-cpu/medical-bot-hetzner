@@ -163,3 +163,18 @@ git
 
 # doctors_unified.json is a one-time seed — not tracked after initial import
 data/doctors_unified.json
+
+# 🔐 ملفات أُزيلت من التتبّع بعد تسرّب أسرار (2026-12-11) — لا تُرجِعها
+# مجلد Visual Studio: سجل محادثات Copilot فيه حمل توكن البوت كاملاً.
+.vs/
+.claude/settings.local.json
+# نسخ قواعد بيانات بأي صيغة (ومنها base64 النصية) لا مكان لها في Git
+*_b64.txt
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+# ملفات الإعدادات السرية بكل أسمائها القديمة والحالية
+config.env
+env.yaml
+*-env.yaml
