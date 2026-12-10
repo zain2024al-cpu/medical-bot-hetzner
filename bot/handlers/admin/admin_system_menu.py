@@ -62,6 +62,8 @@ def _menu_kb() -> InlineKeyboardMarkup:
         # 📊 تقارير الخدمات العامة (الواصلون/المغادرون/الكل) — نفس شاشات
         # modules/general_services/reports، والرجوع منها يعود إلى هنا.
         [InlineKeyboardButton("📊 تقارير الخدمات", callback_data=f"{_PFX}:gs_reports")],
+        # 🪪 تقرير الإقامات — modules/residency/report_flow.py (بادئة rnrep:)
+        [InlineKeyboardButton("🪪 تقرير الإقامات", callback_data=f"{_PFX}:res_report")],
         [InlineKeyboardButton("❌ إغلاق", callback_data=f"{_PFX}:close")],
     ])
 
@@ -141,6 +143,11 @@ async def handle_system_menu_choice(
         # التالية (hcphprint:...) مسجَّلة مستقلة ومسبقاً فتعمل بلا تغيير.
         from modules.healthcare.pharmacy_print.flow import start_pharmacy_print
         await start_pharmacy_print(update, context)
+        return
+
+    if data == f"{_PFX}:res_report":
+        from modules.residency.report_flow import show_residency_report_menu
+        await show_residency_report_menu(update, context)
         return
 
     if data == f"{_PFX}:gs_reports":
