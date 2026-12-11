@@ -47,7 +47,7 @@ from .states import (
     TREATMENT_COMPLAINT, TREATMENT_NOTES, TREATMENT_FOLLOWUP_DATE,
     TREATMENT_FOLLOWUP_REASON, TREATMENT_TRANSLATOR, TREATMENT_CONFIRM,
     ONCOLOGY_QUEUE_TOTAL, ONCOLOGY_QUEUE_CURRENT, ONCOLOGY_QUEUE_CHEMO_SESSION,
-    ONCOLOGY_DELIVERY_DAYS,
+    ONCOLOGY_DELIVERY_DAYS, ONCOLOGY_DELIVERY_MODE,
     TREATMENT_DIALYSIS_SESSION, TREATMENT_DIALYSIS_NEXT_DATE,
     TREATMENT_CHEMO_SESSION_NUMBER,
     TRANSPLANT_TYPE, TRANSPLANT_PARTY, TRANSPLANT_DETAILS,
@@ -698,13 +698,30 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             return target_step
 
         elif target_step == TREATMENT_PLAN_SETUP:
+            # ⚠️ نفس نص الشاشة الأمامية (_start_simple_session_flow) حرفياً.
+            # كان يعرض سؤال «كم عدد الجلسات الكلي؟» المُلغى منذ إزالة الخطة،
+            # بتسمية لا تخصّ الكيماوي ⇒ بدا للمستخدم أنه رجع لغسيل الكلى.
+            from .flows.treatment_sessions import TREATMENT_MEDICAL_ACTION
+            from services.treatment_plan_service import unit_labels
             rt = context.user_data.get("report_tmp", {})
-            treatment_key = rt.get("_treatment_key", "")
-            label = {"targeted": "🎯 الموجّه", "immuno": "🧬 المناعي", "dialysis": "🩸 غسيل الكلى"}.get(treatment_key, "💉 الجلسات")
+            flow = rt.get("current_flow") or ""
+            treatment_key = flow[len("treatment_"):] if flow.startswith("treatment_") else rt.get("_treatment_key", "chemo")
+            if treatment_key not in TREATMENT_MEDICAL_ACTION:
+                treatment_key = rt.get("_treatment_key") if rt.get("_treatment_key") in TREATMENT_MEDICAL_ACTION else "chemo"
+            _one, the, _pl = unit_labels(treatment_key)
             await update.callback_query.edit_message_text(
-                f"{label}\n\n📊 **كم عدد الجلسات الكلي؟**\n\nأدخل رقماً (مثال: 12):",
+                f"💉 **{TREATMENT_MEDICAL_ACTION[treatment_key]}**\n\n"
+                f"🔢 **رقم {the} الحالية؟**\n\n"
+                "أدخل رقماً (مثال: 3):",
                 reply_markup=_nav_buttons(show_back=True),
                 parse_mode="Markdown"
+            )
+            return target_step
+
+        elif target_step == ONCOLOGY_DELIVERY_MODE:
+            from .flows.oncology_multiselect import DELIVERY_MODE_TEXT, delivery_mode_markup
+            await update.callback_query.edit_message_text(
+                DELIVERY_MODE_TEXT, reply_markup=delivery_mode_markup(), parse_mode="Markdown"
             )
             return target_step
 

@@ -330,12 +330,23 @@ async def handle_oncology_queue_current(update: Update, context: ContextTypes.DE
 # ═══════════════════════════════════════════════════════════════════
 # طريقة الإعطاء (عيادة يومية / رقود) — سؤال اختياري بعد كل نوع
 # ═══════════════════════════════════════════════════════════════════
-async def _ask_delivery_mode(message, context):
-    keyboard = InlineKeyboardMarkup([
+DELIVERY_MODE_TEXT = "🏥 **طريقة الإعطاء هذه المرة؟**"
+
+
+def delivery_mode_markup() -> InlineKeyboardMarkup:
+    """أزرار طريقة الإعطاء + رجوع/إلغاء. ⚠️ كانت بلا رجوع، والشاشة نفسها
+    غير معروفة لنظام الرجوع ⇒ «رجوع» من شكوى المريض كان يُظهر «خطأ في
+    التنقل» (سجل 2026-12-11، مسار الكيماوي)."""
+    return InlineKeyboardMarkup([
         [InlineKeyboardButton("🏠 عيادة يومية", callback_data="onc_delivery:outpatient"),
          InlineKeyboardButton("🛏️ رقود", callback_data="onc_delivery:admission")],
+        [InlineKeyboardButton("🔙 رجوع", callback_data="nav:back"),
+         InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel")],
     ])
-    await message.reply_text("🏥 **طريقة الإعطاء هذه المرة؟**", reply_markup=keyboard, parse_mode="Markdown")
+
+
+async def _ask_delivery_mode(message, context):
+    await message.reply_text(DELIVERY_MODE_TEXT, reply_markup=delivery_mode_markup(), parse_mode="Markdown")
     return ONCOLOGY_DELIVERY_MODE
 
 
