@@ -133,47 +133,109 @@ def _cbs(markup):
     return [b.callback_data for row in markup.inline_keyboard for b in row]
 
 
-def test_admin_wizard_end_to_end(SL, monkeypatch):
+def _press_factory(w, ctx, user):
+    async def press(data):
+        q = _Q(data)
+        upd = SimpleNamespace(callback_query=q, effective_user=user, message=None)
+        await w.handle_callback.__wrapped__(upd, ctx)
+        return q.edits[-1] if q.edits else None
+    return press
+
+
+class _Msg:
+    def __init__(self, text):
+        self.text = text
+        self.replies = []
+
+    async def reply_text(self, text, reply_markup=None, **k):
+        self.replies.append((text, reply_markup))
+
+
+def _type(w, ctx, user, text):
+    from telegram.ext import ApplicationHandlerStop
+    m = _Msg(text)
+    upd = SimpleNamespace(message=m, effective_user=user)
+    try:
+        asyncio.run(w.handle_text(upd, ctx))
+    except ApplicationHandlerStop:
+        pass
+    return m.replies[-1]
+
+
+def test_travel_plan_multi_patient_end_to_end(SL, monkeypatch):
     pid, _ = _seed(SL)
+    with SL() as s:
+        other = s.query(Patient).filter_by(full_name="مريض آخر").one().id
     import bot.handlers.admin.admin_patient_exit as w
-    monkeypatch.setattr("bot.handlers.admin.decorators.is_admin", lambda uid: True, raising=False)
+    monkeypatch.setattr(w, "is_admin", lambda uid: True)
     published = []
 
-    async def fake_pub(bot, result, by_id, by_name):
-        published.append(result["name"])
+    async def fake_pub(bot, st, by_id, by_name):
+        published.append(w.build_travel_plan_body(st))
     monkeypatch.setattr(w, "_publish_travel", fake_pub)
 
     ctx = SimpleNamespace(user_data={}, bot=None)
     user = SimpleNamespace(id=1, full_name="أدمن")
+    press = _press_factory(w, ctx, user)
 
-    async def press(data):
-        q = _Q(data)
-        upd = SimpleNamespace(callback_query=q, effective_user=user, message=None)
-        await w.handle_callback.__wrapped__(upd, ctx) if hasattr(w.handle_callback, "__wrapped__") \
-            else await w.handle_callback(upd, ctx)
-        return q.edits[-1] if q.edits else None
+    asyncio.run(press(f"pex:start:{pid}:0"))
+    t, kb = asyncio.run(press("pex:type:traveled"))
+    assert "pex:add:0" in _cbs(kb)                       # شاشة المسافرين
+    asyncio.run(press("pex:add:0"))
+    asyncio.run(press(f"pex:tog:{other}:0"))
+    t, kb = asyncio.run(press("pex:addok"))
+    assert "مريض آخر" in t
+    t, kb = asyncio.run(press("pex:next"))
+    assert "pex:date:0" in _cbs(kb)
+    t, kb = _type(w, ctx, user, "20/12/2026")
+    assert "من أين" in t
+    t, kb = asyncio.run(press("pex:back"))               # رجوع ⇒ التاريخ
+    assert "تاريخ الرحلة" in t
+    _type(w, ctx, user, "20/12/2026")
+    _type(w, ctx, user, "دلهي")
+    t, kb = _type(w, ctx, user, "صنعاء")
+    assert "pex:fset" in _cbs(kb)                        # ترانزيت
+    _type(w, ctx, user, "عمّان — 3 ساعات")
+    _type(w, ctx, user, "اليمنية IY 621")
+    _type(w, ctx, user, "14:30")
+    _type(w, ctx, user, "10:00")
+    t, kb = _type(w, ctx, user, "30 كغ")
+    assert "pex:c:0" in _cbs(kb) and "(سعيد علي)" in " ".join(
+        b.text for r in kb.inline_keyboard for b in r)  # مرافقون مع اسم صاحبهم
+    asyncio.run(press("pex:c:1"))
+    asyncio.run(press("pex:next"))
+    t, kb = asyncio.run(press("pex:skipnote"))
+    assert "pex:go" in _cbs(kb) and "عمّان" in t
+    t, kb = asyncio.run(press("pex:go"))
+    assert "تم التسجيل" in t
 
-    async def run():
-        t, kb = await press(f"pex:start:{pid}:0")
-        assert "pex:type:traveled" in _cbs(kb)
-        t, kb = await press("pex:type:traveled")
-        assert "pex:date:0" in _cbs(kb)
-        t, kb = await press("pex:date:0")
-        assert "pex:c:0" in _cbs(kb) and "✅ أم سعيد" in [b.text for r in kb.inline_keyboard for b in r]
-        t, kb = await press("pex:c:1")          # أخو سعيد باقٍ
-        t, kb = await press("pex:cdone")
-        assert "pex:skipnote" in _cbs(kb)
-        t, kb = await press("pex:skipnote")
-        assert "pex:go" in _cbs(kb) and "أم سعيد" in t and "أخو سعيد" not in t
-        t, kb = await press("pex:go")
-        assert "تم التسجيل" in t
-    asyncio.run(run())
-
-    assert published == ["سعيد علي"]
-    assert "_pex" not in ctx.user_data
+    body = "\n".join(published[0])
+    for frag in ("سعيد علي", "مريض آخر", "أم سعيد", "20/12/2026", "دلهي", "صنعاء",
+                 "عمّان", "IY 621", "14:30", "10:00", "30 كغ"):
+        assert frag in body, frag
+    assert "أخو سعيد" not in body
     with SL() as s:
-        p = s.get(Patient, pid)
-        assert p.exit_type == "traveled" and json.loads(p.exit_companions) == ["أم سعيد"]
+        for i in (pid, other):
+            p = s.get(Patient, i)
+            assert p.exit_type == "traveled" and p.exit_date == "2026-12-20"
+            assert "دلهي" in p.exit_note and "نفس الرحلة" in p.exit_note
+    assert len(ex.pending_documentation()) == 2
+
+
+def test_transit_none_button_and_skip(SL, monkeypatch):
+    pid, _ = _seed(SL)
+    import bot.handlers.admin.admin_patient_exit as w
+    monkeypatch.setattr(w, "is_admin", lambda uid: True)
+    ctx = SimpleNamespace(user_data={}, bot=None)
+    user = SimpleNamespace(id=1, full_name="أ")
+    press = _press_factory(w, ctx, user)
+    for d in (f"pex:start:{pid}:0", "pex:type:traveled", "pex:next", "pex:date:0"):
+        asyncio.run(press(d))
+    _type(w, ctx, user, "دلهي"); _type(w, ctx, user, "عدن")
+    asyncio.run(press("pex:fset"))
+    assert ctx.user_data["_pex"]["flight"]["transit"] == "بدون ترانزيت"
+    t, kb = asyncio.run(press("pex:fskip"))              # تخطي الطيران
+    assert "وقت إقلاع" in t and "airline" not in ctx.user_data["_pex"]["flight"]
 
 
 def test_deceased_not_published(SL, monkeypatch):
@@ -184,10 +246,13 @@ def test_deceased_not_published(SL, monkeypatch):
     async def fake_pub(*a, **k):
         called.append(1)
     monkeypatch.setattr(w, "_publish_travel", fake_pub)
-    ctx = SimpleNamespace(user_data={"_pex": {"id": pid, "name": "سعيد علي", "page": 0,
-                                              "companions": [], "sel": [], "exit_type": "deceased",
-                                              "exit_date": "2026-12-11", "note": ""}}, bot=None)
-    q = _Q("pex:go")
-    upd = SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=1, full_name="أ"))
-    asyncio.run(w._execute(q, ctx.user_data["_pex"], upd, ctx))
-    assert called == [] and "تم التسجيل" in q.edits[-1][0]
+    ctx = SimpleNamespace(user_data={}, bot=None)
+    press = _press_factory(w, ctx, SimpleNamespace(id=1, full_name="أ"))
+    asyncio.run(press(f"pex:start:{pid}:0"))
+    t, kb = asyncio.run(press("pex:type:deceased"))
+    assert "تاريخ الوفاة" in t                           # لا شاشة مسافرين ولا رحلة
+    asyncio.run(press("pex:date:0"))
+    asyncio.run(press("pex:next"))
+    asyncio.run(press("pex:skipnote"))
+    t, kb = asyncio.run(press("pex:go"))
+    assert called == [] and "تم التسجيل" in t
