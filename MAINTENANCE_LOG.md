@@ -9249,6 +9249,32 @@ ISSUED) + سطرا WAITING_ARRIVAL/LEGACY_PENDING والمجمَّدين كلّ 
 **التحقق**: `tests/test_markdown_safety_net.py` (4) + اختبار نمط `pr2:cancel`
 · pytest ⇒ 215.
 
+### 2026-12-11 (١٥٩) — 🔍 فحص بوت المستخدمين
+
+نفس منهج (١٥٨) على `bot/handlers/user/**` و`bot/handlers/shared/**` و`modules/**`
+و`shared/**` و`bot/keyboards.py` (1094 زراً، 210 ملفاً)، مع حلّ الثوابت
+المستوردة عبر المشروع.
+
+**أزرار بلا معالِج — لا عطل حيّ يصل إليه المستخدم**؛ كل المرشّحين: إمّا شيفرة
+غير قابلة للوصول — القائمة المضمّنة `user_inline_menu` (تسجيلها معطَّل
+في handlers_registry ⇒ أزرار `user_action:*`/`category:*` في keyboards.py)،
+شاشة اختيار المترجم القديمة `render_translator_selection`/`show_translator_list`
+(`translator_idx:`/`translator:show_list` — الحيّة `show_translator_selection`
+بـ`simple_translator:`)، `smart_suggestions.py` (لا مستورد)،
+`get_step_back_button`/`_build_minute_keyboard` (بلا مستدعٍ) — وإمّا تقع في
+حالة محادثة بمعالِج بلا نمط (`CONFIRM_EDIT` في user_reports_edit). **إصلاح
+صغير**: `ignore` (رؤوس/خانات تقويم تعديل تاريخ العودة في المسودة) أُضيف إلى
+`KNOWN_CALLBACKS` — كان يُظهر «هذا الزر غير متاح» ويكتب ERROR كاذباً يومياً.
+
+**الحراسة**: 5 معالِجات مباشرة بلا حارس، كلها غير حسّاسة؛ أخطرها ظاهرياً
+`handle_ma_calendar` (ma_cal:day ⇒ قائمة تقارير) لكن الاستعلام مقيَّد
+`Report.submitted_by_user_id == tg_id` ⇒ لا تسريب.
+**`update.message` في معالِجات كولباك**: 0 (فحص AST على كل المسجَّل).
+
+**أداة**: `scripts/log_error_summary.py [أيام]` (قراءة فقط) — يجمّع أخطاء سجل
+pm2 الحقيقية بالتكرار + الأزرار بلا معالِج + ما أنقذته شبكة Markdown؛ هو
+المصدر الأدق لما واجهه المستخدمون فعلاً. **التحقق**: pytest ⇒ 215.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في
