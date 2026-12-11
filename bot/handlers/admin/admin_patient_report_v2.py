@@ -762,7 +762,10 @@ def register(app) -> None:
     app.add_handler(
         CallbackQueryHandler(
             handle_departments,
-            pattern=rf"^{_PFX}:(depts:|back_patient)",
+            # ⚠️ `cancel$`: زر «❌ إلغاء» (pr2:cancel) في كل شاشات هذا التقرير
+            # كان بلا نمط يطابقه منذ إنشاء الملف — المعالجة موجودة في الدالة
+            # لكن الضغط لا يصلها (فحص أزرار الأدمن 2026-12-11).
+            pattern=rf"^{_PFX}:(depts:|back_patient|cancel$)",
         ),
         group=0,
     )

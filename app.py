@@ -321,6 +321,11 @@ async def main():
     )
     app.add_error_handler(error_handler)
 
+    # 🛟 رسالة Markdown برمز غير مُغلق (اسم/خطأ فيه _ أو *) تُرسَل بلا تنسيق
+    # بدل أن يرفضها تيليجرام فتضيع والشاشة "معلّقة" — انظر core/markdown_safety_net.py
+    from core.markdown_safety_net import install as install_md_safety_net
+    install_md_safety_net()
+
     # 🧾 مراقب السجلات — يلتقط كل ERROR فأعلى من أي ملف في المشروع ويكتبه
     # في ملف اليوم، ليُرسَل ملخّصاً للأدمن آخر اليوم. يُركَّب هنا مبكراً حتى
     # يلتقط أخطاء التسجيل والإقلاع نفسها.

@@ -9216,6 +9216,39 @@ ISSUED) + سطرا WAITING_ARRIVAL/LEGACY_PENDING والمجمَّدين كلّ 
 **التحقق**: `tests/test_merge_markdown.py` (3؛ يفشل اثنان منها على الكود القديم)
 · pytest ⇒ 210.
 
+### 2026-12-11 (١٥٨) — 🔍 فحص أزرار الأدمن + 🛟 شبكة أمان Markdown
+
+**الطريقة** (سكربتات AST مؤقتة): كل `InlineKeyboardButton` في `bot/handlers/admin/`
++ شاشات التقارير (780 زراً) ⇒ مطابقة callback_data مع **كل** أنماط
+`CallbackQueryHandler` المسجّلة فعلاً بعد `register_all_handlers` (مع
+المحادثات، واستبعاد المعالِجات الشاملة/الاحتياطي).
+
+**١) أزرار بلا معالِج — المؤكَّد الحيّ واحد**: «❌ إلغاء» (`pr2:cancel`) في كل
+شاشات تقرير المريض: المعالجة موجودة في `handle_departments` لكن لا نمط
+يطابقها منذ إنشاء الملف (نفس عطب أزرار «رجوع» المُصلَح سابقاً هناك) ⇒ أُضيف
+`cancel$` للنمط. **ميتة لكن غير قابلة للوصول (لم تُلمَس)**: شاشة «🏥 إدارة
+مجموعة التقارير» (`group:*` في `keyboards.reports_group_management_kb`) — لا
+معالِج لـ`^group:` (فرع `group:` في `handle_admin_buttons` لا يُستدعى لأن نمطه
+`^admin:`)، ولا زرّ في أي مكان يفتح القائمة المضمّنة التي تحويها
+(`admin_main_inline_kb*`)؛ نسخة المستشفيات القديمة في
+`admin_schedule_management.py` (`edit_hospital:N`/`delete_hospital:N`/
+`confirm_del_hosp`/`do_delete_hospital` — الحيّة `admin_hospitals_management.py`)؛
+`admin_patient_report.py` (v1، غير مسجَّل). باقي "المرشَّحين" قيم وهمية لم
+تطابق أنماطاً صحيحة (`amod:(grant|revoke)`، `pcdel:[pr]-\d+`).
+
+**٢) Markdown**: **132 موضعاً** في شاشات الأدمن تُدخِل نصاً متغيّراً خاماً في
+`parse_mode="Markdown"` — أسماء، ونصوص `str(e)` (الأخطر: مليئة بـ`_` فيضيع
+الخطأ نفسه). بدل 132 تعديلاً: `core/markdown_safety_net.py` يغلّف
+`ExtBot._do_post` — عند "can't parse entities" مع parse_mode يُعاد الطلب
+**مرة واحدة** بلا تنسيق (تُزال ** و* و\`، وتبقى _). يُركَّب في `app.py`
+بعد `add_error_handler`. يكتب WARNING `[md-net]` باسم الطريقة ⇒ السجل يدلّ
+على المواضع التي تستحق تهريباً موضعياً (`escape_markdown`، كـ`_md` في ١٥٧).
+
+**٣) الحراسة**: `scripts/audit_callback_auth.py` ⇒ بلا حارس 5 · إداريّ 0 (بلا تغيير).
+
+**التحقق**: `tests/test_markdown_safety_net.py` (4) + اختبار نمط `pr2:cancel`
+· pytest ⇒ 215.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

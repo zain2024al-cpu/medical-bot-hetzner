@@ -82,3 +82,14 @@ def test_merge_apply_success_markdown_is_valid(admin):
 
 def test_checker_catches_the_old_bug():
     assert not _legacy_md_ok("• daily_patients: 3\n• reports: 5")
+
+
+def test_patient_report_cancel_button_has_handler():
+    """زر «❌ إلغاء» في تقرير المريض (pr2:cancel) كان بلا معالِج مسجَّل."""
+    from telegram.ext import Application, CallbackQueryHandler
+    from bot.handlers.admin import admin_patient_report_v2 as pr2
+    app = Application.builder().token("123:TEST").build()
+    pr2.register(app)
+    hits = [h.callback for hs in app.handlers.values() for h in hs
+            if isinstance(h, CallbackQueryHandler) and h.pattern and h.pattern.match("pr2:cancel")]
+    assert hits == [pr2.handle_departments]
