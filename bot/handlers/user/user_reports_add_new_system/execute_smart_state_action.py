@@ -64,6 +64,7 @@ from .states import (
     ENDOSCOPY_TRANSLATOR, ENDOSCOPY_CONFIRM,
 )
 from .utils import _nav_buttons
+from .flows.oncology_plan import PLAN_STATES as _PLAN_STATES
 from .smart_state_renderer import SmartStateRenderer
 
 logger = logging.getLogger(__name__)
@@ -270,6 +271,7 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             # 🔙 العودة للقائمة الفرعية التي جاء منها المستخدم لا للرئيسية
             # (بلاغ 2026-12-12: رجوع من أول شاشة جلسات ⇐ أزرار الاستشارات/الجلسات).
             _back_menu = report_tmp.pop("_action_back_menu", None)
+            report_tmp.pop("_plan_pending", None)
             _prev_flow = report_tmp.get("current_flow")
             if _q and (_back_menu or _prev_flow == "treatment_dialysis"):
                 for _k in ("medical_action", "action_type", "current_flow", "_onc_queue",
@@ -794,12 +796,16 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             return target_step
 
         elif target_step == TREATMENT_CHEMO_SESSION_NUMBER:
+            from .flows.treatment_sessions import CHEMO_SESSION_TEXT
+            from .flows.oncology_plan import chemo_session_markup
             await update.callback_query.edit_message_text(
-                "🔢 **رقم الجلسة ضمن الدورة الحالية**\n\nأدخل رقم هذه الجلسة (مثال: 2):",
-                reply_markup=_nav_buttons(show_back=True),
-                parse_mode="Markdown"
+                CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown"
             )
             return target_step
+
+        elif target_step in _PLAN_STATES:
+            from .flows.oncology_plan import render_for_back
+            return await render_for_back(target_step, update.callback_query, context)
 
         elif target_step == TREATMENT_DIALYSIS_NEXT_DATE:
             from datetime import datetime as _datetime
@@ -861,10 +867,10 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             return target_step
 
         elif target_step == ONCOLOGY_QUEUE_CHEMO_SESSION:
+            from .flows.treatment_sessions import CHEMO_SESSION_TEXT
+            from .flows.oncology_plan import chemo_session_markup
             await update.callback_query.edit_message_text(
-                "🔢 **رقم الجلسة ضمن الدورة الحالية**\n\nأدخل رقم هذه الجلسة (مثال: 2):",
-                reply_markup=_nav_buttons(show_back=True),
-                parse_mode="Markdown"
+                CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown"
             )
             return target_step
 

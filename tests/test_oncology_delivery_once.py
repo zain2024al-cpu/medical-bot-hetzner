@@ -3,8 +3,9 @@ import asyncio
 from types import SimpleNamespace
 
 import bot.handlers.user.user_reports_add_new_system.flows.oncology_multiselect as om
+import bot.handlers.user.user_reports_add_new_system.flows.oncology_plan as op
 from bot.handlers.user.user_reports_add_new_system.states import (
-    ONCOLOGY_DELIVERY_MODE, ONCOLOGY_QUEUE_CURRENT, ONCOLOGY_QUEUE_CHEMO_SESSION, TREATMENT_COMPLAINT,
+    ONCOLOGY_DELIVERY_MODE, ONCOLOGY_QUEUE_CHEMO_SESSION, TREATMENT_COMPLAINT, PLAN_CURRENT,
 )
 
 
@@ -26,14 +27,15 @@ def test_delivery_asked_once_after_last_type():
         "_onc_queue": ["chemo", "immuno"], "_onc_selected_snapshot": ["chemo", "immuno"], "_onc_summaries": {}}})
 
     async def flow():
+        # بلا patient_id ⇒ لا خطة تُحفظ: رقم الحالية فقط
         st = await om._process_next_in_queue(_Msg(log), ctx)
-        assert st == ONCOLOGY_QUEUE_CURRENT                      # رقم دورة الكيماوي
-        st = await om.handle_oncology_queue_current(_upd(log, "3"), ctx)
+        assert st == PLAN_CURRENT                                # رقم دورة الكيماوي
+        st = await op.handle_plan_text(_upd(log, "3"), ctx)
         assert st == ONCOLOGY_QUEUE_CHEMO_SESSION                # رقم الجلسة
         st = await om.handle_oncology_queue_chemo_session(_upd(log, "2"), ctx)
-        assert st == ONCOLOGY_QUEUE_CURRENT                      # ⬅️ مباشرة للمناعي، بلا طريقة إعطاء
+        assert st == PLAN_CURRENT                                # ⬅️ مباشرة للمناعي، بلا طريقة إعطاء
         assert not any("طريقة الإعطاء" in t for t in log)
-        st = await om.handle_oncology_queue_current(_upd(log, "5"), ctx)
+        st = await op.handle_plan_text(_upd(log, "5"), ctx)
         assert st == ONCOLOGY_DELIVERY_MODE                      # مرة واحدة الآن
         st = await om.handle_oncology_delivery_days(_upd(log, "4"), ctx)
         assert st == TREATMENT_COMPLAINT

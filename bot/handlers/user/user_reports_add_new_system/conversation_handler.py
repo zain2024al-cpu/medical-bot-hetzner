@@ -225,6 +225,13 @@ def _tracked(handler_fn, current_state):
     return _wrapper
 
 
+from .flows.oncology_plan import (
+    PLAN_STATES as _PLAN_STATES,
+    handle_plan_text as _handle_plan_text,
+    handle_plan_callback as _handle_plan_callback,
+    handle_chemo_session_none as _handle_chemo_session_none,
+)
+
 # ── Package-resident handlers ─────────────────────────────────────────────────
 from .edit_handlers.draft.handlers import (
     handle_edit_draft_report,
@@ -1300,6 +1307,7 @@ def register(app):
             ],
             # ── الكيماوي فقط: رقم الجلسة ضمن الدورة الحالية (بعد "✅ متابعة") ──
             TREATMENT_CHEMO_SESSION_NUMBER: [
+                CallbackQueryHandler(_tracked(_handle_chemo_session_none, TREATMENT_CHEMO_SESSION_NUMBER), pattern="^chemo_sess:none$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(tp.get('chemo_session_number'), TREATMENT_CHEMO_SESSION_NUMBER)),
                 CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
                 CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
@@ -1372,10 +1380,18 @@ def register(app):
             ],
             # ✅ الكيماوي فقط، حتى ضمن الطابور — رقم الجلسة ضمن الدورة الحالية.
             ONCOLOGY_QUEUE_CHEMO_SESSION: [
+                CallbackQueryHandler(_tracked(_handle_chemo_session_none, ONCOLOGY_QUEUE_CHEMO_SESSION), pattern="^chemo_sess:none$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(onc.get('queue_chemo_session'), ONCOLOGY_QUEUE_CHEMO_SESSION)),
                 CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
                 CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
             ],
+            # ── الخطة العلاجية (كيماوي/مناعي/موجّه) — flows/oncology_plan.py ──
+            **{_ps: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(_handle_plan_text, _ps)),
+                CallbackQueryHandler(_tracked(_handle_plan_callback, _ps), pattern="^oplan:"),
+                CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
+                CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
+            ] for _ps in _PLAN_STATES},
             ONCOLOGY_DELIVERY_MODE: [
                 CallbackQueryHandler(_tracked(onc.get('delivery_mode'), ONCOLOGY_DELIVERY_MODE), pattern="^onc_delivery:"),
                 CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),

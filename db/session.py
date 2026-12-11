@@ -198,6 +198,11 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                 # ✅ مدينة الإقامة — لتقارير الخدمات العامة (2026-12-11)
                 _add_column_if_missing(conn, "gs_arrival_patients", ap_cols, "city",                "VARCHAR(100)")
 
+            if _table_exists(conn, "treatment_plans"):
+                tp_cols = _table_columns(conn, "treatment_plans")
+                # ✅ نظام الدورة للكيماوي (دورة واحدة / عدة جلسات) — 2026-12-12
+                _add_column_if_missing(conn, "treatment_plans", tp_cols, "cycle_has_sessions", "INTEGER")
+
             if _table_exists(conn, "gs_departure_records"):
                 dr_cols = _table_columns(conn, "gs_departure_records")
                 _add_column_if_missing(conn, "gs_departure_records", dr_cols, "arrival_patient_ids", "TEXT")

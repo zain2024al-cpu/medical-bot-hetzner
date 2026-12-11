@@ -2388,6 +2388,13 @@ async def save_report_to_database(query, context, flow_type):
 
         report_id = new_report.id
 
+        # ✅ الخطة العلاجية (كيماوي/مناعي/موجّه) تُطبَّق فقط بعد نشر التقرير فعلاً
+        try:
+            from .oncology_plan import commit_pending_plans
+            commit_pending_plans(data, actor_id=user_id, actor_name=actual_translator_name)
+        except Exception:
+            logger.exception("⚠️ فشل تحديث الخطة العلاجية بعد الحفظ — التقرير محفوظ")
+
         # ✅ تسجيل تفاصيل الحفظ للمراقبة
         logger.info(
             f"💾 SAVED Report #{report_id}: "

@@ -98,16 +98,9 @@ async def _start_simple_session_flow(message, context, treatment_key: str):
     data["_treatment_key"] = treatment_key
     data.pop("_tp_editing_plan_id", None)
 
-    # وحدة العدّ تُشتق من نوع العلاج: الكيماوي «دورة»، وغيره «جلسة».
-    _one, the, _pl = unit_labels(treatment_key)
-    await message.reply_text(
-        f"💉 **{TREATMENT_MEDICAL_ACTION[treatment_key]}**\n\n"
-        f"🔢 **رقم {the} الحالية؟**\n\n"
-        "أدخل رقماً (مثال: 3):",
-        reply_markup=_nav_buttons(show_back=True),
-        parse_mode="Markdown",
-    )
-    return TREATMENT_PLAN_SETUP
+    # ✅ 2026-12-12: الخطة العلاجية (العدد الكلي + التمديد) — flows/oncology_plan.py
+    from .oncology_plan import start_plan_step
+    return await start_plan_step(message, context, treatment_key)
 
 
 async def start_targeted_flow(message, context):
@@ -488,13 +481,12 @@ async def handle_treatment_plan_edit_reason_skip(update: Update, context: Contex
 # ═══════════════════════════════════════════════════════════════════
 # الكيماوي فقط: رقم الجلسة ضمن الدورة الحالية (يدوي، بلا تتبّع/عدّ كلي)
 # ═══════════════════════════════════════════════════════════════════
+CHEMO_SESSION_TEXT = "🔢 **رقم الجلسة ضمن الدورة الحالية**\n\nأدخل رقم هذه الجلسة (مثال: 2):"
+
+
 async def _prompt_chemo_session_number(message, context):
-    await message.reply_text(
-        "🔢 **رقم الجلسة ضمن الدورة الحالية**\n\n"
-        "أدخل رقم هذه الجلسة (مثال: 2):",
-        reply_markup=_nav_buttons(show_back=True),
-        parse_mode="Markdown",
-    )
+    from .oncology_plan import chemo_session_markup
+    await message.reply_text(CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown")
 
 
 async def handle_chemo_session_number(update: Update, context: ContextTypes.DEFAULT_TYPE):

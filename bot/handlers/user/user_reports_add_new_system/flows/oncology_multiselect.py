@@ -202,10 +202,9 @@ async def _process_next_in_queue(message, context):
     data["_treatment_key"] = key
 
     if key in _QUEUE_CURRENT_ONLY_PROMPTS:
-        await message.reply_text(
-            _QUEUE_CURRENT_ONLY_PROMPTS[key], reply_markup=_nav_buttons(show_back=True), parse_mode="Markdown",
-        )
-        return ONCOLOGY_QUEUE_CURRENT
+        # ✅ 2026-12-12: الخطة العلاجية (العدد الكلي + التمديد) — oncology_plan.py
+        from .oncology_plan import start_plan_step
+        return await start_plan_step(message, context, key)
 
     await message.reply_text(
         _QUEUE_TOTAL_PROMPTS[key], reply_markup=_nav_buttons(show_back=True), parse_mode="Markdown",
@@ -230,12 +229,10 @@ async def chemo_committed_in_queue(message, context, plan: dict):
 # محادثة مستقلة لأن معالِجات الطابور هنا منفصلة كلياً عن ذلك الملف — كانت
 # غائبة تماماً هنا فلا تظهر لأي مترجم يختار الكيماوي ضمن اختيار مُدمَج.
 async def _prompt_chemo_session_number_queue(message, context):
-    await message.reply_text(
-        "🔢 **رقم الجلسة ضمن الدورة الحالية**\n\n"
-        "أدخل رقم هذه الجلسة (مثال: 2):",
-        reply_markup=_nav_buttons(show_back=True),
-        parse_mode="Markdown",
-    )
+    from .treatment_sessions import CHEMO_SESSION_TEXT
+    from .oncology_plan import chemo_session_markup
+    await message.reply_text(CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown")
+    context.user_data['_conversation_state'] = ONCOLOGY_QUEUE_CHEMO_SESSION
     return ONCOLOGY_QUEUE_CHEMO_SESSION
 
 

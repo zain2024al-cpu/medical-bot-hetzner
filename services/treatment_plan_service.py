@@ -37,6 +37,7 @@ def _plan_to_dict(plan: TreatmentPlan) -> dict:
         "current_cycle": plan.current_cycle,
         "sessions_per_cycle": plan.sessions_per_cycle,
         "custom_cycle_sessions": plan.custom_cycle_sessions,
+        "cycle_has_sessions": getattr(plan, "cycle_has_sessions", None),
         "status": plan.status,
     }
 
@@ -67,7 +68,7 @@ def create_plan(
     patient_id: int, treatment_key: str, mode: str,
     total_sessions=None, total_cycles=None, sessions_per_cycle=None,
     custom_cycle_sessions=None, created_by=None, created_by_name=None,
-    current_session=None,
+    current_session=None, cycle_has_sessions=None,
 ) -> dict:
     """ينشئ خطة جديدة. افتراضياً تبدأ من الجلسة رقم 1، لكن يمكن تمرير
     current_session صراحةً لمرضى بدأوا الجلسات فعلياً قبل إنشاء الخطة في
@@ -85,6 +86,7 @@ def create_plan(
             custom_cycle_sessions=(
                 json.dumps(custom_cycle_sessions, ensure_ascii=False) if custom_cycle_sessions else None
             ),
+            cycle_has_sessions=cycle_has_sessions,
             status="active",
             created_by=created_by,
             created_by_name=created_by_name,
@@ -170,6 +172,8 @@ def edit_plan(
             plan.current_session = changes["current_session"]
         if "current_cycle" in changes:
             plan.current_cycle = changes["current_cycle"]
+        if "cycle_has_sessions" in changes:
+            plan.cycle_has_sessions = changes["cycle_has_sessions"]
 
         plan.updated_at = datetime.utcnow()
         new_snapshot = json.dumps(_plan_to_dict(plan), ensure_ascii=False)
@@ -188,6 +192,31 @@ def edit_plan(
         d = _plan_to_dict(plan)
         d["id"] = plan.id
         return d
+
+
+def record_progress(plan_id: int, current: int) -> dict:
+    """يسجّل رقم الجلسة/الدورة الحالية بعد نشر تقرير — تقدّم عادي، **لا**
+    يُكتب في سجل التعديلات (ذاك للتعديلات الفعلية على الخطة: التمديد/التقليص)."""
+    with SessionLocal() as s:
+        plan = s.get(TreatmentPlan, plan_id)
+        if not plan:
+            return {}
+        plan.current_session = current
+        plan.updated_at = datetime.utcnow()
+        s.commit()
+        d = _plan_to_dict(plan)
+        d["id"] = plan.id
+        return d
+
+
+def close_active_plans(patient_id: int, treatment_key: str) -> int:
+    """يُنهي (completed) كل خطة نشطة لنفس المريض والنوع — قبل إنشاء خطة جديدة."""
+    with SessionLocal() as s:
+        n = (s.query(TreatmentPlan)
+             .filter_by(patient_id=patient_id, treatment_key=treatment_key, status="active")
+             .update({"status": "completed", "updated_at": datetime.utcnow()}))
+        s.commit()
+        return n
 
 
 # ── وحدة العدّ لكل نوع علاج ────────────────────────────────────────────────────

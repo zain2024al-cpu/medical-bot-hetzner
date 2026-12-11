@@ -1142,6 +1142,8 @@ class TreatmentPlan(Base):
     current_cycle = Column(Integer, nullable=True)
     sessions_per_cycle = Column(Integer, nullable=True)
     custom_cycle_sessions = Column(Text, nullable=True)  # JSON list, e.g. "[1,2,3,4,5,6]"
+    # الكيماوي: 1 = عدة جلسات داخل كل دورة، 0 = دورة واحدة فقط بلا جلسات (2026-12-12)
+    cycle_has_sessions = Column(Integer, nullable=True)
 
     status = Column(String(20), default="active", nullable=True)  # active|completed
     created_at = Column(DateTime, default=datetime.utcnow, nullable=True)
