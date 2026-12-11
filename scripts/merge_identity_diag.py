@@ -38,6 +38,22 @@ with engine.connect() as c:
         if tg:
             ids.add(int(tg))
 
+    # حساب كل آيدي في الدليل **بأيّ اسم كان** — اسم تيليجرام قد يكون لاتينياً
+    print("\n— حسابات آيديات الدليل (بأي اسم تيليجرام) —")
+    for i in sorted(ids):
+        r = c.execute(text("SELECT full_name, username, is_approved, is_active, is_suspended, "
+                           "created_at FROM users WHERE tg_user_id = :i"), {"i": i}).first()
+        print(f"  آيدي {i}: " + (f"«{r[0]}» @{r[1]} · معتمد={r[2]} · نشط={r[3]} · مجمَّد={r[4]}"
+                                f" · أُنشئ {r[5]}" if r else "لا حساب"))
+
+    # الحساب الجديد قد يحمل اسماً لاتينياً فلا يطابق البحث — أحدث الحسابات
+    print("\n— أحدث 8 حسابات أُنشئت (أي اسم) —")
+    for tg, fn, un, ap, ac, cr in c.execute(text(
+            "SELECT tg_user_id, full_name, username, is_approved, is_active, created_at "
+            "FROM users ORDER BY created_at DESC LIMIT 8")):
+        tag = "  ← في الدليل" if tg in ids else ""
+        print(f"  آيدي {tg}: «{fn}» @{un} · معتمد={ap} · نشط={ac} · أُنشئ {cr}{tag}")
+
 print("\n— السجلات المرتبطة بكل آيدي —")
 ids = sorted(ids)
 if len(ids) >= 2:
