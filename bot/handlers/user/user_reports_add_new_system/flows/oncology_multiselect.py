@@ -251,7 +251,7 @@ async def handle_oncology_queue_chemo_session(update: Update, context: ContextTy
     data = context.user_data.setdefault("report_tmp", {})
     data["chemo_session_number"] = int(text)
     await update.message.reply_text("✅ تم الحفظ")
-    return await _ask_delivery_mode(update.message, context)
+    return await _after_type_numbers(update.message, context)
 
 
 async def handle_oncology_queue_total(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -298,7 +298,7 @@ async def handle_oncology_queue_current(update: Update, context: ContextTypes.DE
         await update.message.reply_text(f"{_icon(key)} **{_short_label(key)}**\n{summary}", parse_mode="Markdown")
         if key == "chemo":
             return await _prompt_chemo_session_number_queue(update.message, context)
-        return await _ask_delivery_mode(update.message, context)
+        return await _after_type_numbers(update.message, context)
 
     # الإشعاعي فقط من هنا وأسفل — TreatmentPlan فعلية لم تتغيّر.
     total = data.pop("_onc_pending_total", None)
@@ -328,11 +328,28 @@ async def handle_oncology_queue_current(update: Update, context: ContextTypes.DE
     summary = format_progress_text(plan)
     data.setdefault("_onc_summaries", {})[key] = summary
     await update.message.reply_text(f"{_icon(key)} **{_short_label(key)}**\n{summary}", parse_mode="Markdown")
-    return await _ask_delivery_mode(update.message, context)
+    return await _after_type_numbers(update.message, context)
+
+
+async def _after_type_numbers(message, context):
+    """بعد أرقام نوع واحد في الطابور: النوع التالي مباشرة، و«طريقة الإعطاء»
+    **مرة واحدة** بعد آخر نوع. ⚠️ كانت تُسأل بعد كل نوع فتتكرّر (كيماوي +
+    مناعي ⇒ مرتان) — بلاغ المستخدم 2026-12-12: هي للزيارة كلها لا لكل نوع."""
+    data = context.user_data.setdefault("report_tmp", {})
+    queue = data.get("_onc_queue")
+    if queue is None:
+        return await _ask_delivery_mode(message, context)
+    key = data.get("_onc_current_type")
+    if queue and queue[0] == key:
+        queue.pop(0)
+        data["_onc_queue"] = queue
+    if queue:
+        return await _process_next_in_queue(message, context)
+    return await _ask_delivery_mode(message, context)
 
 
 # ═══════════════════════════════════════════════════════════════════
-# طريقة الإعطاء (عيادة يومية / رقود) — سؤال اختياري بعد كل نوع
+# طريقة الإعطاء (عيادة يومية / رقود) — مرة واحدة بعد آخر نوع في الطابور
 # ═══════════════════════════════════════════════════════════════════
 DELIVERY_MODE_TEXT = "🏥 **طريقة الإعطاء هذه المرة؟**"
 
@@ -390,10 +407,8 @@ async def handle_oncology_delivery_days(update: Update, context: ContextTypes.DE
             data.get("treatment_plan_summary", "") + f"\n🛏️ رقود ({text} أيام متوقعة)"
         )
     else:
-        key = data.get("_onc_current_type")
-        summaries = data.setdefault("_onc_summaries", {})
-        if key in summaries:
-            summaries[key] = summaries[key] + f"\n🛏️ رقود ({text} أيام متوقعة)"
+        # طابور: السؤال مرة واحدة للزيارة كلها ⇒ سطر واحد يُلحَق بالملخص المدمج
+        data["_onc_delivery_note"] = f"🛏️ رقود ({text} أيام متوقعة)"
 
     await update.message.reply_text("✅ تم الحفظ")
     return await _advance_queue_after_delivery(update.message, context)
@@ -432,9 +447,11 @@ async def _finish_queue(message, context):
     data["current_flow"] = "treatment_combined"
     data["_treatment_key"] = "combined"
     data["treatment_plan_summary"] = header + "\n\n" + "\n\n".join(blocks)
+    if data.get("_onc_delivery_note"):
+        data["treatment_plan_summary"] += "\n\n" + data["_onc_delivery_note"]
 
     for k in ("_onc_selected", "_onc_selected_snapshot", "_onc_queue", "_onc_summaries",
-              "_onc_current_type", "_onc_pending_total"):
+              "_onc_current_type", "_onc_pending_total", "_onc_delivery_note"):
         data.pop(k, None)
 
     await _prompt_complaint(message, context)
