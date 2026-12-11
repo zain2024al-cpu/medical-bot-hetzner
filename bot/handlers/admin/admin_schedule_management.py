@@ -584,18 +584,21 @@ async def handle_manage_patients(update: Update, context: ContextTypes.DEFAULT_T
         [InlineKeyboardButton(f"🚪 سفر / وفاة ({archived_count})", callback_data="parch:menu")],
         # ✅ إدخال المرضى القدامى لبوتَي الخدمات والإقامة (مهمة مؤقتة —
         # انظر admin_legacy_onboarding.py)
-        [InlineKeyboardButton("🏠 الحالات الموجودة", callback_data="lego:menu")],
+        # 🧊 مُجمَّد بطلب المستخدم 2026-12-12 — المعالِج ما زال مسجَّلاً؛ لإرجاعه أزل #
+        # [InlineKeyboardButton("🏠 الحالات الموجودة", callback_data="lego:menu")],
         # ✅ حذف كامل لاسم أُضيف عبر "🤝 مريض جديد مع مرافقين" — يزيله من
         # سجلّ المرضى ووحدة الإقامة وجدول الوصول معاً (تنظيف الأسماء
         # التجريبية التي بقيت ظاهرة في البوتين).
-        [InlineKeyboardButton("🗑️ حذف اسم نهائياً", callback_data="pcdel:menu")],
+        # 🧊 مُجمَّد بطلب المستخدم 2026-12-12 — المعالِج ما زال مسجَّلاً
+        # [InlineKeyboardButton("🗑️ حذف اسم نهائياً", callback_data="pcdel:menu")],
         [InlineKeyboardButton("✏️ تعديل اسم", callback_data="edit_patient_name")],
         # ✅ نوع ظهور المريض (عام/صيدلية فقط/تشناي) كان يُحدَّد عند الإضافة
         # فقط بلا أي طريقة لتغييره لاحقاً — مريض أُضيف بالخطأ "تشناي" يبقى
         # حبيس شاشات تشناي وحدها للأبد. نفس خيارات "➕ إضافة اسم جديد"
         # الثلاثة بالضبط (ptype:general/pharmacy/chennai).
         [InlineKeyboardButton("🔄 تغيير النوع", callback_data="edit_patient_type")],
-        [InlineKeyboardButton("🗑️ حذف اسم", callback_data="delete_patient_name")],
+        # 🧊 مُجمَّد بطلب المستخدم 2026-12-12 — المعالِج ما زال مسجَّلاً
+        # [InlineKeyboardButton("🗑️ حذف اسم", callback_data="delete_patient_name")],
         [InlineKeyboardButton("🔙 رجوع", callback_data="sys_menu:back")]
     ])
 
