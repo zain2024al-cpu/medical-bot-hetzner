@@ -796,10 +796,10 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             return target_step
 
         elif target_step == TREATMENT_CHEMO_SESSION_NUMBER:
-            from .flows.treatment_sessions import CHEMO_SESSION_TEXT
-            from .flows.oncology_plan import chemo_session_markup
+            from .flows.oncology_plan import chemo_session_markup, chemo_session_text
             await update.callback_query.edit_message_text(
-                CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown"
+                chemo_session_text(context),
+                reply_markup=chemo_session_markup(), parse_mode="Markdown"
             )
             return target_step
 
@@ -867,10 +867,10 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             return target_step
 
         elif target_step == ONCOLOGY_QUEUE_CHEMO_SESSION:
-            from .flows.treatment_sessions import CHEMO_SESSION_TEXT
-            from .flows.oncology_plan import chemo_session_markup
+            from .flows.oncology_plan import chemo_session_markup, chemo_session_text
             await update.callback_query.edit_message_text(
-                CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown"
+                chemo_session_text(context),
+                reply_markup=chemo_session_markup(), parse_mode="Markdown"
             )
             return target_step
 

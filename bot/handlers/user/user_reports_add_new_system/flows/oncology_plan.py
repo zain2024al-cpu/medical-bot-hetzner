@@ -23,12 +23,28 @@ from telegram.ext import ContextTypes
 from services.treatment_plan_service import unit_labels
 from ..states import (
     PLAN_TOTAL, PLAN_CURRENT, PLAN_CHEMO_MODE, PLAN_NEXT, PLAN_EDIT_TOTAL, PLAN_EDIT_REASON,
+    PLAN_SESSIONS_COUNT,
 )
 
 logger = logging.getLogger(__name__)
 
 PLAN_KEYS = ("chemo", "immuno", "targeted")
-PLAN_STATES = (PLAN_TOTAL, PLAN_CURRENT, PLAN_CHEMO_MODE, PLAN_NEXT, PLAN_EDIT_TOTAL, PLAN_EDIT_REASON)
+PLAN_STATES = (PLAN_TOTAL, PLAN_CURRENT, PLAN_CHEMO_MODE, PLAN_NEXT, PLAN_EDIT_TOTAL, PLAN_EDIT_REASON,
+               PLAN_SESSIONS_COUNT)
+_MAX_SESSIONS_PER_CYCLE = 30
+
+
+def sessions_per_cycle_text(n) -> str:
+    """cycle_has_sessions: 0 = جلسة واحدة فقط، ≥2 = العدد الفعلي، 1 = قديم (عدة بلا عدد)."""
+    if n == 0:
+        return "جلسة واحدة فقط في كل دورة"
+    if n == 2:
+        return "جلستان في كل دورة"
+    if n and n > 2:
+        return f"{n} جلسات في كل دورة"
+    if n == 1:
+        return "عدة جلسات في كل دورة"
+    return ""
 
 _LABEL = {"chemo": ("💉", "العلاج الكيماوي"), "immuno": ("🧬", "العلاج المناعي"),
           "targeted": ("🎯", "العلاج الموجه")}
@@ -74,25 +90,31 @@ def screen(state, context):
     head = _head(key)
     if state == PLAN_TOTAL:
         # ⚠️ إجباري — لا زر «غير محدد» (بطلب المستخدم 2026-12-12: كل مترجم يكتب المجموع)
-        return (f"{head}\n\n📋 **كم عدد {pl} المقررة للمريض؟**\n\nأدخل رقماً (مثال: 6):",
+        return (f"{head}\n\n📋 **كم عدد ال{pl} المقررة للمريض؟**\n\nأدخل رقماً (مثال: 6 {pl})",
                 InlineKeyboardMarkup([_nav_row()]))
     if state == PLAN_CURRENT:
         of = f" (من {p['total']})" if p.get("total") else ""
         return (f"{head}\n\n🔢 **رقم {the} الحالية؟**{of}\n\nأدخل رقماً (مثال: 3):",
                 InlineKeyboardMarkup([_nav_row()]))
     if state == PLAN_CHEMO_MODE:
-        return (f"{head}\n\n🧩 **نظام الدورة لهذا المريض؟**\n\n"
-                "يُحفَظ مع الخطة فلا يُسأل عنه مرة أخرى.",
+        return (f"{head}\n\n🧩 **عدد الجلسات في كل دورة؟**\n\n"
+                "يُحفَظ مع الخطة، ويمكن تعديله لاحقاً.",
                 InlineKeyboardMarkup([
-                    [InlineKeyboardButton("🔹 دورة واحدة فقط (بلا جلسات)", callback_data="oplan:mode:single")],
-                    [InlineKeyboardButton("🔸 عدة جلسات في كل دورة", callback_data="oplan:mode:multi")],
+                    [InlineKeyboardButton("1️⃣ جلسة واحدة فقط", callback_data="oplan:mode:single")],
+                    [InlineKeyboardButton("2️⃣ جلستين", callback_data="oplan:mode:2")],
+                    [InlineKeyboardButton("🔢 أكثر من جلستين (أدخل العدد)", callback_data="oplan:mode:more")],
                     _nav_row()]))
+    if state == PLAN_SESSIONS_COUNT:
+        return (f"{head}\n\n🔢 **كم عدد الجلسات في كل دورة؟**\n\nأدخل رقماً (مثال: 3 جلسات)",
+                InlineKeyboardMarkup([_nav_row()]))
     if state == PLAN_NEXT:
         total, last = p.get("total"), p.get("last") or 0
         lines = [head, "", f"📋 **الخطة:** {total} {pl}"]
         if p.get("old_total") and p["old_total"] != total:
             lines.append(f"✏️ عُدّلت من {p['old_total']} إلى {total}")
         lines.append(f"📍 **آخر {one} مسجّلة:** {last} من {total}")
+        if key == "chemo" and sessions_per_cycle_text(p.get("has_sessions")):
+            lines.append(f"🧩 {sessions_per_cycle_text(p.get('has_sessions'))}")
         rows = []
         if last >= (total or 0):
             lines += ["", f"✅ **اكتملت الخطة.** هل مدّد الطبيب، أم هذه خطة جديدة؟"]
@@ -104,6 +126,9 @@ def screen(state, context):
             rows.append([InlineKeyboardButton(f"✅ {the} {last + 1}", callback_data="oplan:next")])
             rows.append([InlineKeyboardButton("🔢 رقم آخر", callback_data="oplan:other"),
                          InlineKeyboardButton("✏️ تعديل العدد الكلي", callback_data="oplan:edit")])
+        if key == "chemo":
+            rows.append([InlineKeyboardButton("🧩 تعديل عدد الجلسات في الدورة",
+                                              callback_data="oplan:editmode")])
         rows.append(_nav_row())
         return "\n".join(lines), InlineKeyboardMarkup(rows)
     if state == PLAN_EDIT_TOTAL:
@@ -203,6 +228,13 @@ async def handle_plan_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _apply_total_edit(p, text[:300])
         return await _show(msg, context, PLAN_NEXT)
 
+    if state == PLAN_SESSIONS_COUNT:
+        n = _int(text, 2, _MAX_SESSIONS_PER_CYCLE)
+        if n is None:
+            await msg.reply_text(f"⚠️ أدخل رقماً بين 2 و{_MAX_SESSIONS_PER_CYCLE}:")
+            return PLAN_SESSIONS_COUNT
+        return await _set_sessions_per_cycle(msg, context, n)
+
     return state
 
 
@@ -212,9 +244,15 @@ async def handle_plan_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     action = q.data.split(":", 1)[1]
     p = _p(context)
 
+    if action == "mode:more":
+        return await _show(q.message, context, PLAN_SESSIONS_COUNT, query=q)
     if action.startswith("mode:"):
-        p["has_sessions"] = 1 if action.endswith("multi") else 0
-        return await _finish(q.message, context, query=q)
+        n = 0 if action == "mode:single" else 2
+        return await _set_sessions_per_cycle(q.message, context, n, query=q)
+    if action == "editmode":
+        p["editing_mode"] = True
+        p.setdefault("old_has_sessions", p.get("has_sessions"))
+        return await _show(q.message, context, PLAN_CHEMO_MODE, query=q)
     if action == "next":
         p["current"] = (p.get("last") or 0) + 1
         return await _finish(q.message, context, query=q)
@@ -231,6 +269,24 @@ async def handle_plan_callback(update: Update, context: ContextTypes.DEFAULT_TYP
         _apply_total_edit(p, None)
         return await _show(q.message, context, PLAN_NEXT, query=q)
     return context.user_data.get("_conversation_state")
+
+
+async def _set_sessions_per_cycle(message, context, n: int, query=None):
+    """يحفظ عدد الجلسات في الدورة (0 = واحدة فقط) ثم يكمل: تعديل ⇒ شاشة الخطة، وإلا الملخص."""
+    p = _p(context)
+    p["has_sessions"] = n
+    if p.pop("editing_mode", False):
+        return await _show(message, context, PLAN_NEXT, query=query)
+    return await _finish(message, context, query=query)
+
+
+def chemo_session_text(context) -> str:
+    """نص سؤال «رقم الجلسة ضمن الدورة» — يذكر العدد إن كان معروفاً (من 3)."""
+    p = _tmp(context).get("_plan_pending", {}).get("chemo", {})
+    n = p.get("has_sessions")
+    of = f" (من {n})" if n and n >= 2 else ""
+    return (f"🔢 **رقم الجلسة ضمن الدورة الحالية؟**{of}\n\n"
+            "أدخل رقم هذه الجلسة (مثال: 2):")
 
 
 def _apply_total_edit(p: dict, reason):
@@ -252,8 +308,11 @@ def build_summary(key: str, p: dict) -> str:
     if p.get("old_total") and p["old_total"] != total:
         out.append(f"✏️ عُدّلت الخطة من {p['old_total']} إلى {total}"
                    + (f" — {p['edit_reason']}" if p.get("edit_reason") else ""))
-    if key == "chemo" and p.get("has_sessions") == 0:
-        out.append("🔹 دورة واحدة بلا جلسات")
+    if key == "chemo" and sessions_per_cycle_text(p.get("has_sessions")):
+        out.append(f"🧩 {sessions_per_cycle_text(p.get('has_sessions'))}")
+        old = p.get("old_has_sessions", p.get("has_sessions"))
+        if old != p.get("has_sessions") and sessions_per_cycle_text(old):
+            out.append(f"✏️ عُدّل من: {sessions_per_cycle_text(old)}")
     return "\n".join(out)
 
 
@@ -328,8 +387,14 @@ def commit_pending_plans(data: dict, actor_id=None, actor_name=None) -> None:
             if not p.get("done") or p.get("no_store") or not cur or not total:
                 continue
             if p.get("plan_id") and not p.get("new"):
+                updates = {}
                 if p.get("old_total") and p["old_total"] != total:
-                    edit_plan(p["plan_id"], {"total_sessions": total, "current_session": cur},
+                    updates.update(total_sessions=total, current_session=cur)
+                if "old_has_sessions" in p and p["old_has_sessions"] != p.get("has_sessions"):
+                    updates["cycle_has_sessions"] = p.get("has_sessions")
+                if updates:
+                    updates.setdefault("current_session", cur)
+                    edit_plan(p["plan_id"], updates,
                               changed_by=actor_id, changed_by_name=actor_name,
                               reason=p.get("edit_reason"))
                 else:

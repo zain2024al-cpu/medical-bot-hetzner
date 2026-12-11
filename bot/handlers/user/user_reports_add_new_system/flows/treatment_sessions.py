@@ -486,7 +486,9 @@ CHEMO_SESSION_TEXT = "🔢 **رقم الجلسة ضمن الدورة الحال�
 
 async def _prompt_chemo_session_number(message, context):
     from .oncology_plan import chemo_session_markup
-    await message.reply_text(CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown")
+    from .oncology_plan import chemo_session_text
+    await message.reply_text(chemo_session_text(context), reply_markup=chemo_session_markup(),
+                             parse_mode="Markdown")
 
 
 async def handle_chemo_session_number(update: Update, context: ContextTypes.DEFAULT_TYPE):

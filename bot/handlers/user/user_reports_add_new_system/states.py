@@ -225,4 +225,5 @@ R_ACTION_TYPE = STATE_SELECT_ACTION_TYPE
     PLAN_NEXT,         # خطة محفوظة: ✅ التالية / رقم آخر / تعديل العدد الكلي
     PLAN_EDIT_TOTAL,   # العدد الكلي الجديد (تمديد/تقليص)
     PLAN_EDIT_REASON,  # سبب التعديل (اختياري)
-) = range(142, 148)
+    PLAN_SESSIONS_COUNT,  # الكيماوي: «أكثر من جلستين» ⇒ عدد الجلسات في كل دورة (148)
+) = range(142, 149)

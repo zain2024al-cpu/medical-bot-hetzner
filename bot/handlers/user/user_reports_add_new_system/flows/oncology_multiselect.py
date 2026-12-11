@@ -229,9 +229,11 @@ async def chemo_committed_in_queue(message, context, plan: dict):
 # محادثة مستقلة لأن معالِجات الطابور هنا منفصلة كلياً عن ذلك الملف — كانت
 # غائبة تماماً هنا فلا تظهر لأي مترجم يختار الكيماوي ضمن اختيار مُدمَج.
 async def _prompt_chemo_session_number_queue(message, context):
-    from .treatment_sessions import CHEMO_SESSION_TEXT
+
     from .oncology_plan import chemo_session_markup
-    await message.reply_text(CHEMO_SESSION_TEXT, reply_markup=chemo_session_markup(), parse_mode="Markdown")
+    from .oncology_plan import chemo_session_text
+    await message.reply_text(chemo_session_text(context), reply_markup=chemo_session_markup(),
+                             parse_mode="Markdown")
     context.user_data['_conversation_state'] = ONCOLOGY_QUEUE_CHEMO_SESSION
     return ONCOLOGY_QUEUE_CHEMO_SESSION
 

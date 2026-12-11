@@ -12,7 +12,7 @@ import bot.handlers.user.user_reports_add_new_system.flows.oncology_plan as op
 from db.models import Base, TreatmentPlan, TreatmentPlanChangeLog
 from bot.handlers.user.user_reports_add_new_system.states import (
     PLAN_TOTAL, PLAN_CURRENT, PLAN_CHEMO_MODE, PLAN_NEXT, PLAN_EDIT_TOTAL, PLAN_EDIT_REASON,
-    TREATMENT_CHEMO_SESSION_NUMBER, ONCOLOGY_DELIVERY_MODE,
+    TREATMENT_CHEMO_SESSION_NUMBER, ONCOLOGY_DELIVERY_MODE, PLAN_SESSIONS_COUNT,
 )
 
 
@@ -69,7 +69,7 @@ def test_first_time_chemo_plan_then_next_then_extend(SL):
     assert _txt(log, ctx, "1") == PLAN_CHEMO_MODE
     assert _cb(log, ctx, "oplan:mode:single") == ONCOLOGY_DELIVERY_MODE  # بلا سؤال رقم الجلسة
     summ = ctx.user_data["report_tmp"]["treatment_plan_summary"]
-    assert "رقم الدورة الحالية: 1 من 4" in summ and "بلا جلسات" in summ
+    assert "رقم الدورة الحالية: 1 من 4" in summ and "جلسة واحدة فقط" in summ
     op.commit_pending_plans(ctx.user_data["report_tmp"], actor_id=1, actor_name="م")
     with SL() as s:
         plan = s.query(TreatmentPlan).one()
@@ -122,8 +122,46 @@ def test_multi_session_chemo_asks_session_number(SL):
     log, ctx = [], _ctx(patient_id=3)
     asyncio.run(op.start_plan_step(_Msg(log), ctx, "chemo"))
     _txt(log, ctx, "6"); _txt(log, ctx, "2")
-    assert _cb(log, ctx, "oplan:mode:multi") == TREATMENT_CHEMO_SESSION_NUMBER
+    assert _cb(log, ctx, "oplan:mode:2") == TREATMENT_CHEMO_SESSION_NUMBER
     assert "chemo_sess:none" in _buttons(log[-1][1])
+    assert "(من 2)" in log[-1][0]
+    assert "جلستان في كل دورة" in ctx.user_data["report_tmp"]["treatment_plan_summary"]
+
+
+def test_texts_and_more_sessions_count(SL):
+    log, ctx = [], _ctx(patient_id=5)
+    asyncio.run(op.start_plan_step(_Msg(log), ctx, "chemo"))
+    assert "كم عدد الدورات المقررة للمريض؟" in log[-1][0] and "مثال: 6 دورات" in log[-1][0]
+    _txt(log, ctx, "6"); _txt(log, ctx, "1")
+    assert "عدد الجلسات في كل دورة؟" in log[-1][0]
+    labels = [b.text for r in log[-1][1].inline_keyboard for b in r]
+    assert "1️⃣ جلسة واحدة فقط" in labels and "2️⃣ جلستين" in labels
+    assert _cb(log, ctx, "oplan:mode:more") == PLAN_SESSIONS_COUNT
+    assert _txt(log, ctx, "1") == PLAN_SESSIONS_COUNT          # أقل من 2 ⇒ يبقى
+    assert _txt(log, ctx, "4") == TREATMENT_CHEMO_SESSION_NUMBER
+    assert "(من 4)" in log[-1][0]
+    op.commit_pending_plans(ctx.user_data["report_tmp"])
+    with SL() as s:
+        assert s.query(TreatmentPlan).one().cycle_has_sessions == 4
+
+
+def test_edit_sessions_per_cycle_later(SL):
+    tps.create_plan(9, "chemo", "sessions", total_sessions=6, current_session=2,
+                    cycle_has_sessions=2)
+    log, ctx = [], _ctx(patient_id=9)
+    assert asyncio.run(op.start_plan_step(_Msg(log), ctx, "chemo")) == PLAN_NEXT
+    assert "جلستان في كل دورة" in log[-1][0] and "oplan:editmode" in _buttons(log[-1][1])
+    assert _cb(log, ctx, "oplan:editmode") == PLAN_CHEMO_MODE
+    _cb(log, ctx, "oplan:mode:more")
+    assert _txt(log, ctx, "3") == PLAN_NEXT                    # يعود لشاشة الخطة
+    assert "3 جلسات في كل دورة" in log[-1][0]
+    _cb(log, ctx, "oplan:next")
+    assert "عُدّل من: جلستان" in ctx.user_data["report_tmp"]["treatment_plan_summary"]
+    op.commit_pending_plans(ctx.user_data["report_tmp"])
+    with SL() as s:
+        plan = s.query(TreatmentPlan).one()
+        assert (plan.cycle_has_sessions, plan.current_session, plan.total_sessions) == (3, 3, 6)
+        assert s.query(TreatmentPlanChangeLog).count() >= 1
 
 
 def test_total_is_mandatory(SL):
