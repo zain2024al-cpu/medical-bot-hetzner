@@ -13,6 +13,7 @@ import logging
 from datetime import datetime
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.helpers import escape_markdown
 from telegram.ext import (
     CallbackQueryHandler, CommandHandler, ContextTypes, ConversationHandler, MessageHandler, filters,
 )
@@ -63,6 +64,17 @@ def _resolve_translator_directory_name(tg_user_id: int | None) -> str | None:
     except Exception as e:
         logger.error("aum: failed to resolve translator directory name for tg_user_id=%s: %s", tg_user_id, e)
     return None
+
+
+def _md(value) -> str:
+    """تهريب نصّ متغيّر داخل رسالة parse_mode="Markdown" (الإصدار القديم).
+
+    ⚠️ أسماء الجداول (`daily_patients`) ومفاتيح الصلاحيات (`general_services`)
+    والأسماء من تيليجرام تحمل `_` و`*` — والإصدار القديم يقرأها بداية مائل/
+    عريض، فإن لم تُغلَق رفض تيليجرام الرسالة كلها (Can't parse entities)
+    وبقيت شاشة الدمج معلّقة بلا رسالة خطأ. هذا ما أفشل دمج «هاشم».
+    """
+    return escape_markdown(str(value), version=1)
 
 
 def _dir_id_for_name(name: str) -> int | None:
@@ -408,7 +420,7 @@ async def handle_approve_entry(update: Update, context: ContextTypes.DEFAULT_TYP
         [InlineKeyboardButton("⏭️ تخطي", callback_data="aum:skip_translator_link")],
     ])
     await query.edit_message_text(
-        f"✅ تم اعتماد المستخدم: {name}\n\n"
+        f"✅ تم اعتماد المستخدم: {_md(name)}\n\n"
         "🔤 أدخل الآن الاسم الذي سيظهر له في زر المترجمين عند إنشاء تقرير:\n"
         "(أو اضغط 'تخطي' لو هذا المستخدم ليس مترجماً)",
         reply_markup=keyboard,
@@ -526,21 +538,21 @@ async def handle_merge_preview(update: Update, context: ContextTypes.DEFAULT_TYP
                                       reply_markup=_home_kb())
         return ConversationHandler.END
 
-    lines = [f"🔁 **دمج هويّة:** «{name}»", "",
+    lines = [f"🔁 **دمج هويّة:** «{_md(name)}»", "",
              f"من الآيدي القديم: `{old}`", f"إلى الآيدي الجديد: `{new}`", ""]
     moved = [(t, o) for t, (o, _n) in p["tables"].items() if o]
     if moved:
         lines.append("📊 سينتقل:")
-        lines += [f"   • {t}: {o}" for t, o in moved]
+        lines += [f"   • {_md(t)}: {o}" for t, o in moved]
     if p["has_submitted"] and p["submitted_old"]:
         lines.append(f"   • ملكية التقارير: {p['submitted_old']}")
     gain = [m for m in p["mod_old"] if m not in p["mod_new"]]
     if gain:
-        lines.append(f"🔑 صلاحيات ستُنقَل: {', '.join(gain)}")
+        lines.append(f"🔑 صلاحيات ستُنقَل: {_md(', '.join(gain))}")
     # ⚠️ الجداول المتخطّاة تُعرَض: إخفاؤها يجعل الدمج يبدو تامّاً وهو ليس كذلك.
     if p["skipped"]:
         lines.append("⚠️ جداول خارج الدمج (انحراف القاعدة): "
-                     + "، ".join(t for t, _w in p["skipped"]))
+                     + _md("، ".join(t for t, _w in p["skipped"])))
     lines += ["", f"▸ الإجمالي: **{p['total']}** صفّاً",
               "", "بعد الدمج: الحساب القديم يُعطَّل، ويظهر الاسم مرة واحدة.",
               "⚠️ لا تراجع عن هذه العملية."]
@@ -581,10 +593,10 @@ async def handle_merge_apply(update: Update, context: ContextTypes.DEFAULT_TYPE)
             "❌ فشل الدمج — لم يتغيّر شيء في القاعدة.", reply_markup=_home_kb())
         return ConversationHandler.END
 
-    lines = [f"✅ **تمّ دمج هويّة «{name}»**", "",
+    lines = [f"✅ **تمّ دمج هويّة «{_md(name)}»**", "",
              f"نُقل {res['total']} صفّاً إلى الآيدي `{new}`."]
     if res["granted"]:
-        lines.append(f"🔑 صلاحيات منقولة: {', '.join(res['granted'])}")
+        lines.append(f"🔑 صلاحيات منقولة: {_md(', '.join(res['granted']))}")
     if res["user_disabled"]:
         lines.append("🚫 عُطِّل الحساب القديم.")
     lines.append("👥 سيظهر الاسم مرة واحدة عند إنشاء تقرير جديد.")
