@@ -581,7 +581,7 @@ async def handle_manage_patients(update: Update, context: ContextTypes.DEFAULT_T
         # في كل الشاشات كالمعتاد؛ المرافقون فقط مخفيون إلا في تلك الوحدتين.
         [InlineKeyboardButton("🤝 مريض جديد مع مرافقين", callback_data="add_patient_with_companions")],
         [InlineKeyboardButton("📋 عرض جميع الأسماء", callback_data="view_patient_names")],
-        [InlineKeyboardButton(f"🧳 أرشيف المسافرين ({archived_count})", callback_data="parch:menu")],
+        [InlineKeyboardButton(f"🚪 سفر / وفاة ({archived_count})", callback_data="parch:menu")],
         # ✅ إدخال المرضى القدامى لبوتَي الخدمات والإقامة (مهمة مؤقتة —
         # انظر admin_legacy_onboarding.py)
         [InlineKeyboardButton("🏠 الحالات الموجودة", callback_data="lego:menu")],
@@ -796,19 +796,29 @@ async def handle_patient_archive_menu(update: Update, context: ContextTypes.DEFA
         logger.error(f"❌ [parch] خطأ في تحميل الأعداد: {e}", exc_info=True)
         active_count = archived_count = 0
 
+    context.user_data.pop("_pex", None)   # إلغاء أي معالج خروج مفتوح
+    try:
+        from services.patient_exit_service import pending_documentation
+        pending_count = len(pending_documentation())
+    except Exception:
+        pending_count = 0
+
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton(f"✈️ تحديد مريض مسافر ({active_count})", callback_data="parch:pick:0")],
-        [InlineKeyboardButton(f"📦 عرض المسافرين ({archived_count})", callback_data="parch:list:0")],
+        [InlineKeyboardButton(f"🚪 تسجيل سفر أو وفاة ({active_count})", callback_data="parch:pick:0")],
+        [InlineKeyboardButton(f"📦 المسافرون والمتوفون ({archived_count})", callback_data="parch:list:0")],
         [InlineKeyboardButton("🔙 رجوع", callback_data="manage_patients")],
     ])
 
     await query.edit_message_text(
-        "🧳 **أرشيف المسافرين**\n\n"
-        "الاسم الذي تحدّده كمسافر **يختفي فوراً** من قوائم اختيار المرضى "
-        "لدى كل المستخدمين (التقارير، الرعاية الصحية، الصيدلية، الخدمات العامة).\n\n"
-        "✅ **لا يُحذف أي شيء** — كل تقاريره وبياناته السابقة تبقى كما هي "
-        "في الإحصائيات والتقارير.\n"
-        "↩️ يمكن إعادته للقوائم في أي وقت إن عاد.",
+        "🚪 **سفر / وفاة**\n\n"
+        "عند تسجيل سفر أو وفاة مريض يتحدّث كل شيء معاً:\n"
+        "• يختفي من قوائم المترجمين\n"
+        "• يُجمَّد ملف إقامته (ومرافقيه المغادرين معه)\n"
+        "• يظهر لمختص الخدمات في 🛫 المغادرين لتوثيق المغادرة\n"
+        "• السفر يُنشر في قروب المغادرين\n\n"
+        "✅ **لا يُحذف أي شيء** — تقاريره السابقة تبقى في الإحصائيات.\n"
+        "↩️ يمكن إرجاعه في أي وقت إن عاد.\n\n"
+        f"⏳ **بانتظار توثيق الخدمات:** {pending_count}",
         reply_markup=keyboard,
         parse_mode=ParseMode.MARKDOWN,
     )
@@ -841,18 +851,18 @@ async def _render_archive_pick(query, page: int):
 
     keyboard = []
     if not patients:
-        text = "✈️ **تحديد مريض مسافر**\n\n⚠️ لا توجد أسماء نشطة."
+        text = "🚪 **تسجيل سفر أو وفاة**\n\n⚠️ لا توجد أسماء نشطة."
     else:
         text = (
-            "✈️ **تحديد مريض مسافر**\n\n"
+            "🚪 **تسجيل سفر أو وفاة**\n\n"
             f"📊 **النشطون:** {total_count}   •   "
             f"📄 **صفحة:** {page + 1} من {total_pages}\n\n"
-            "اضغط على اسم من سافر ليختفي من قوائم المستخدمين:"
+            "اختر المريض:"
         )
         for p in patients:
             marker = " 💊" if p.get("patient_type") == "pharmacy_only" else ""
             keyboard.append([InlineKeyboardButton(
-                f"✈️ {p['name']}{marker}", callback_data=f"parch:do:{p['id']}:{page}"
+                f"👤 {p['name']}{marker}", callback_data=f"pex:start:{p['id']}:{page}"
             )])
 
     nav = _archive_nav_row("parch:pick", page, total_pages)
@@ -887,21 +897,25 @@ async def _render_archive_list(query, page: int):
     keyboard = []
     if not patients:
         text = (
-            "📦 **المسافرون المؤرشفون**\n\n"
-            "لا يوجد أي مريض مؤرشف حالياً — كل الأسماء تظهر للمستخدمين."
+            "📦 **المسافرون والمتوفون**\n\n"
+            "لا يوجد أي مريض مسجَّل خروجه حالياً."
         )
     else:
         text = (
-            "📦 **المسافرون المؤرشفون**\n\n"
+            "📦 **المسافرون والمتوفون**\n\n"
             f"📊 **العدد:** {total_count}   •   "
             f"📄 **صفحة:** {page + 1} من {total_pages}\n\n"
-            "هؤلاء مخفيون عن قوائم المستخدمين. اضغط على اسم لإعادته:"
+            "✈️ سافر  •  🕊️ توفي  •  ⏳ لم توثّقه الخدمات بعد\n"
+            "اضغط على اسم مريض **عاد** لإرجاعه:"
         )
         for p in patients:
-            when = p.get("archived_at")
-            when_txt = f" — {when.strftime('%Y-%m-%d')}" if when else ""
+            when = p.get("exit_date") or (
+                p["archived_at"].strftime('%Y-%m-%d') if p.get("archived_at") else "")
+            when_txt = f" — {when}" if when else ""
+            icon = {"traveled": "✈️", "deceased": "🕊️"}.get(p.get("exit_type"), "🧳")
+            wait = " ⏳" if p.get("exit_type") and not p.get("exit_documented") else ""
             keyboard.append([InlineKeyboardButton(
-                f"↩️ {p['name']}{when_txt}", callback_data=f"parch:undo:{p['id']}:{page}"
+                f"{icon} {p['name']}{when_txt}{wait}", callback_data=f"pex:undoask:{p['id']}:{page}"
             )])
 
     nav = _archive_nav_row("parch:list", page, total_pages)
@@ -931,8 +945,13 @@ async def handle_patient_archive_toggle(update: Update, context: ContextTypes.DE
 
     archiving = (action == "do")
 
-    from services.patients_service import set_patient_archived
-    name = set_patient_archived(patient_id, archived=archiving)
+    if archiving:
+        from services.patients_service import set_patient_archived
+        name = set_patient_archived(patient_id, archived=True)
+    else:
+        # ↩️ عاد: إرجاع موحّد (المترجمون + المرافقون + الإقامة + الخدمات)
+        from services.patient_exit_service import revert_exit
+        name = revert_exit(patient_id, by_id=query.from_user.id if query.from_user else None)
 
     if name is None:
         await query.answer("⚠️ لم يتم العثور على المريض", show_alert=True)
@@ -2363,6 +2382,9 @@ def register(app):
     app.add_handler(CallbackQueryHandler(handle_set_patient_type, pattern="^set_ptype:\\d+:(general|pharmacy|chennai)$"))
     # 🧳 أرشيف المسافرين — إخفاء/إعادة أسماء المرضى عن قوائم المستخدمين
     app.add_handler(CallbackQueryHandler(handle_patient_archive_menu, pattern="^parch:menu$"))
+    # 🚪 معالج تسجيل السفر/الوفاة (pex:) — انظر admin_patient_exit.py
+    from bot.handlers.admin.admin_patient_exit import register as _register_patient_exit
+    _register_patient_exit(app)
     app.add_handler(CallbackQueryHandler(handle_patient_archive_pick, pattern="^parch:pick:\\d+$"))
     app.add_handler(CallbackQueryHandler(handle_patient_archive_list, pattern="^parch:list:\\d+$"))
     app.add_handler(CallbackQueryHandler(handle_patient_archive_toggle, pattern="^parch:(do|undo):\\d+:\\d+$"))

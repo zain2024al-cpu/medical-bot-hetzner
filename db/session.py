@@ -198,6 +198,15 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                 # ✅ مدينة الإقامة — لتقارير الخدمات العامة (2026-12-11)
                 _add_column_if_missing(conn, "gs_arrival_patients", ap_cols, "city",                "VARCHAR(100)")
 
+            if _table_exists(conn, "patients"):
+                pt_cols = _table_columns(conn, "patients")
+                # ✅ خروج المريض (سفر/وفاة) — 2026-12-12
+                for col, ddl in (("exit_type", "VARCHAR(20)"), ("exit_date", "VARCHAR(20)"),
+                                 ("exit_note", "TEXT"), ("exit_by", "INTEGER"),
+                                 ("exit_by_name", "VARCHAR(255)"), ("exit_companions", "TEXT"),
+                                 ("exit_documented_at", "DATETIME")):
+                    _add_column_if_missing(conn, "patients", pt_cols, col, ddl)
+
             if _table_exists(conn, "treatment_plans"):
                 tp_cols = _table_columns(conn, "treatment_plans")
                 # ✅ نظام الدورة للكيماوي (دورة واحدة / عدة جلسات) — 2026-12-12

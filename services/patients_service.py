@@ -651,6 +651,9 @@ def get_patients_paginated_by_archive(
                 'name': p.full_name,
                 'patient_type': p.patient_type,
                 'archived_at': p.archived_at,
+                'exit_type': getattr(p, 'exit_type', None),
+                'exit_date': getattr(p, 'exit_date', None),
+                'exit_documented': getattr(p, 'exit_documented_at', None) is not None,
             } for p in patients]
 
             return result, total_count, total_pages

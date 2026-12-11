@@ -17,12 +17,48 @@ GSD = "gsd"
 # ── Menu ──────────────────────────────────────────────────────────────────────
 
 def build_departures_menu() -> tuple[str, InlineKeyboardMarkup]:
-    text = f"{_DIVIDER}\n🛫  **المغادرة**\n\nاختر الإجراء:"
-    kb = InlineKeyboardMarkup([
+    # ⏳ من سجّل الأدمن سفرهم/وفاتهم ولم يُوثَّق بعد (services/patient_exit_service)
+    try:
+        from services.patient_exit_service import pending_documentation
+        pending = len(pending_documentation())
+    except Exception:
+        pending = 0
+    text = f"{_DIVIDER}\n🛫  **المغادرة**\n\n"
+    if pending:
+        text += f"⏳ يوجد **{pending}** بانتظار توثيق المغادرة.\n\n"
+    text += "اختر الإجراء:"
+    rows = []
+    if pending:
+        rows.append([InlineKeyboardButton(f"⏳ بانتظار التوثيق ({pending})",
+                                          callback_data=f"{GSD}:pending")])
+    rows += [
         [InlineKeyboardButton("➕ تسجيل مغادرة جديدة", callback_data=f"{GSD}:start")],
         [InlineKeyboardButton("⬅️ رجوع",               callback_data=f"{GS}:main")],
-    ])
-    return text, kb
+    ]
+    return text, InlineKeyboardMarkup(rows)
+
+
+def build_pending_exits() -> tuple[str, InlineKeyboardMarkup]:
+    """قائمة من سجّل الأدمن خروجهم — الضغط يفتح نموذج المغادرة معبّأً."""
+    from services.patient_exit_service import pending_documentation, EXIT_ICON
+    items = pending_documentation()
+    lines = [_DIVIDER, "⏳  **بانتظار توثيق المغادرة**", ""]
+    rows = []
+    if not items:
+        lines.append("لا يوجد أحد بانتظار التوثيق ✅")
+    else:
+        lines.append("سجّل الأدمن خروج هؤلاء — اختر اسماً لتوثيق مغادرته")
+        lines.append("(الوثائق، الجهة الموصلة، المختص):")
+        lines.append("")
+        lines.append("✈️ سافر  •  🕊️ توفي")
+        for it in items[:40]:
+            comps = f" +{len(it['companions'])}" if it["companions"] else ""
+            date = f" — {it['exit_date']}" if it["exit_date"] else ""
+            rows.append([InlineKeyboardButton(
+                f"{EXIT_ICON.get(it['exit_type'], '🚪')} {it['name']}{comps}{date}",
+                callback_data=f"{GSD}:pend:{it['id']}")])
+    rows.append([InlineKeyboardButton("⬅️ رجوع", callback_data=f"{GSD}:departures")])
+    return "\n".join(lines), InlineKeyboardMarkup(rows)
 
 
 # ── Step 1: التاريخ ───────────────────────────────────────────────────────────

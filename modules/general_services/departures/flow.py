@@ -219,8 +219,20 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
         return
 
+    # ── ⏳ بانتظار التوثيق (خروج سجّله الأدمن) ──────────────────────────────
+    if action == "pending":
+        from modules.general_services.departures.views import build_pending_exits
+        text, kb = build_pending_exits()
+        await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+        return
+
+    if action.startswith("pend:"):
+        await _start_from_exit(action, update, context)
+        return
+
     # ── Start ─────────────────────────────────────────────────────────────────
     if action == "start":
+        context.user_data.pop(_EXIT_PID_KEY, None)
         session = DepartureSession.create(context.user_data)
         text, kb = build_date_prompt()
         await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
@@ -417,6 +429,14 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             )
             if session.arrival_patient_ids:
                 mark_patients_departed(session.arrival_patient_ids, saved.record_id)
+            # ✅ خروج سجّله الأدمن ⇒ يخرج من «⏳ بانتظار التوثيق»
+            from services.patient_exit_service import (
+                mark_documented, mark_documented_by_arrival_ids,
+            )
+            exit_pid = context.user_data.pop(_EXIT_PID_KEY, None)
+            if exit_pid:
+                mark_documented(exit_pid)
+            mark_documented_by_arrival_ids(session.arrival_patient_ids)
         except Exception as exc:
             logger.error(f"[departures] save failed: {exc}", exc_info=True)
             text, kb = build_error("فشل حفظ البيانات. حاول مجدداً.")
@@ -437,6 +457,12 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         ]
 
         from modules.general_services.report_publisher import GSPublishData, publish as _publish
+        # 🕊️ الوفاة لا تُنشر في القروب (قرار المستخدم) — السجلّ محفوظ أعلاه
+        if exit_pid and _exit_type_of(exit_pid) == "deceased":
+            DepartureSession.clear(context.user_data)
+            text, kb = build_success(saved.record_id, saved.hospital_label)
+            await _safe_edit(update, text, kb)
+            return
         await _publish(
             bot=context.bot,
             data=GSPublishData(
@@ -459,6 +485,48 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     if action == "cancel":
         await _cancel(update, context)
         return
+
+
+# ── ⏳ توثيق خروج سجّله الأدمن ────────────────────────────────────────────────
+
+_EXIT_PID_KEY = "_gsdep_exit_pid"
+
+
+def _exit_type_of(patient_id: int):
+    try:
+        from db.session import SessionLocal
+        from db.models import Patient
+        with SessionLocal() as s:
+            p = s.query(Patient).filter_by(id=patient_id).first()
+            return p.exit_type if p else None
+    except Exception:
+        return None
+
+
+async def _start_from_exit(action, update, context):
+    """يفتح نموذج المغادرة معبّأً بالاسم والمرافقين والتاريخ — ويبدأ من الوثائق."""
+    from services.patient_exit_service import get_exit
+    try:
+        pid = int(action.split(":")[1])
+    except Exception:
+        return
+    item = get_exit(pid)
+    if not item:
+        from modules.general_services.departures.views import build_pending_exits
+        text, kb = build_pending_exits()
+        await _safe_edit(update, "ℹ️ وُثّق هذا الاسم مسبقاً أو أُلغي خروجه.\n\n" + text, kb)
+        return
+    session = DepartureSession.create(context.user_data)
+    if item["exit_date"]:
+        session.created_at = f"{item['exit_date']}T12:00:00"
+    session.arrival_patient_ids = [item["arrival_id"]] if item["arrival_id"] else []
+    tag = "🕊️ (متوفى) " if item["exit_type"] == "deceased" else ""
+    session.patients_text = "\n".join([tag + item["name"]] + item["companions"])
+    if item.get("note"):
+        session.notes = item["note"]
+    session.save(context.user_data)
+    context.user_data[_EXIT_PID_KEY] = pid
+    await _open_images_upload(update, context)
 
 
 # ── Result routes ─────────────────────────────────────────────────────────────
