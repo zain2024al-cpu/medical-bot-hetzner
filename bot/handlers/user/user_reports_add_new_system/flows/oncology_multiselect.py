@@ -156,6 +156,10 @@ async def handle_onc_next(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer("⚠️ اختر نوعاً واحداً على الأقل", show_alert=True)
         return R_ACTION_TYPE
 
+    # 🔙 يتذكّر المصدر: «رجوع» من أول شاشة بعدها يعود هنا (بنفس الاختيار)
+    # لا إلى القائمة الرئيسية — انظر execute_smart_state_action (STATE_SELECT_ACTION_TYPE).
+    data["_action_back_menu"] = {"menu": "onc", "selected": list(selected)}
+
     if len(selected) == 1:
         key = selected[0]
         data.pop("_onc_selected", None)

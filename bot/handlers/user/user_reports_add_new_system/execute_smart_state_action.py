@@ -267,6 +267,26 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             _q = update.callback_query if update.callback_query else None
             _msg = _q.message if _q else update.message
             report_tmp = context.user_data.get("report_tmp", {})
+            # 🔙 العودة للقائمة الفرعية التي جاء منها المستخدم لا للرئيسية
+            # (بلاغ 2026-12-12: رجوع من أول شاشة جلسات ⇐ أزرار الاستشارات/الجلسات).
+            _back_menu = report_tmp.pop("_action_back_menu", None)
+            _prev_flow = report_tmp.get("current_flow")
+            if _q and (_back_menu or _prev_flow == "treatment_dialysis"):
+                for _k in ("medical_action", "action_type", "current_flow", "_onc_queue",
+                           "_onc_summaries", "_onc_selected_snapshot", "_onc_current_type"):
+                    report_tmp.pop(_k, None)
+                context.user_data['_conversation_state'] = target_step
+                if _back_menu and _back_menu.get("menu") == "onc":
+                    from .flows.oncology_multiselect import _SCREEN_TEXT, _build_multiselect_keyboard
+                    sel = list(_back_menu.get("selected") or [])
+                    report_tmp["_onc_selected"] = sel
+                    await _q.edit_message_text(_SCREEN_TEXT, reply_markup=_build_multiselect_keyboard(set(sel)),
+                                               parse_mode="Markdown")
+                else:
+                    from .action_type_handlers import _build_treatment_sessions_menu
+                    _t, _kb, _ = _build_treatment_sessions_menu()
+                    await _q.edit_message_text(_t, reply_markup=_kb, parse_mode="Markdown")
+                return target_step
             report_tmp.pop("medical_action", None)
             report_tmp.pop("action_type", None)
             report_tmp.pop("current_flow", None)
