@@ -126,15 +126,12 @@ def test_multi_session_chemo_asks_session_number(SL):
     assert "chemo_sess:none" in _buttons(log[-1][1])
 
 
-def test_unknown_total_saves_no_plan(SL):
+def test_total_is_mandatory(SL):
     log, ctx = [], _ctx(patient_id=4)
     asyncio.run(op.start_plan_step(_Msg(log), ctx, "targeted"))
-    assert _cb(log, ctx, "oplan:nototal") == PLAN_CURRENT
-    assert _txt(log, ctx, "3") == ONCOLOGY_DELIVERY_MODE
-    assert "رقم الجلسة الحالية: 3" in ctx.user_data["report_tmp"]["treatment_plan_summary"]
-    op.commit_pending_plans(ctx.user_data["report_tmp"])
-    with SL() as s:
-        assert s.query(TreatmentPlan).count() == 0
+    assert "oplan:nototal" not in _buttons(log[-1][1])          # لا زر «غير محدد»
+    assert _txt(log, ctx, "ابدأ") == PLAN_TOTAL                 # نص غير رقمي ⇒ يبقى
+    assert _txt(log, ctx, "0") == PLAN_TOTAL
 
 
 def test_back_renders_every_plan_screen(SL):

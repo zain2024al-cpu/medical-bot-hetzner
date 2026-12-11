@@ -73,10 +73,9 @@ def screen(state, context):
     one, the, pl = unit_labels(key)
     head = _head(key)
     if state == PLAN_TOTAL:
-        return (f"{head}\n\n📋 **كم عدد {pl} المقررة للمريض؟**\n\n"
-                f"أدخل رقماً (مثال: 6)، أو «غير محدد» إن لم يحدّده الطبيب بعد:",
-                InlineKeyboardMarkup([[InlineKeyboardButton("⏭️ غير محدد", callback_data="oplan:nototal")],
-                                      _nav_row()]))
+        # ⚠️ إجباري — لا زر «غير محدد» (بطلب المستخدم 2026-12-12: كل مترجم يكتب المجموع)
+        return (f"{head}\n\n📋 **كم عدد {pl} المقررة للمريض؟**\n\nأدخل رقماً (مثال: 6):",
+                InlineKeyboardMarkup([_nav_row()]))
     if state == PLAN_CURRENT:
         of = f" (من {p['total']})" if p.get("total") else ""
         return (f"{head}\n\n🔢 **رقم {the} الحالية؟**{of}\n\nأدخل رقماً (مثال: 3):",
@@ -213,10 +212,6 @@ async def handle_plan_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     action = q.data.split(":", 1)[1]
     p = _p(context)
 
-    if action == "nototal":
-        p["total"] = None
-        p["no_store"] = True  # بلا عدد كلي ⇒ لا خطة تُحفَظ (كالسابق)
-        return await _show(q.message, context, PLAN_CURRENT, query=q)
     if action.startswith("mode:"):
         p["has_sessions"] = 1 if action.endswith("multi") else 0
         return await _finish(q.message, context, query=q)
