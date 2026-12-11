@@ -9275,6 +9275,17 @@ ISSUED) + سطرا WAITING_ARRIVAL/LEGACY_PENDING والمجمَّدين كلّ 
 pm2 الحقيقية بالتكرار + الأزرار بلا معالِج + ما أنقذته شبكة Markdown؛ هو
 المصدر الأدق لما واجهه المستخدمون فعلاً. **التحقق**: pytest ⇒ 215.
 
+### 2026-12-11 (١٦٠) — مراجعة سجل الخادم (30 يوماً، 30 خطأ/18 نوعاً)
+
+بأداة `scripts/log_error_summary.py`. **مُصلَح مسبقاً**: Can't parse entities ×5
+(١٥٧)، `arrivals.cb` cal_* ×13 وSTATE_SELECT_DOCTOR ×2 (f7df11d) — كلها قبل
+تاريخ إصلاحها. **شبكة/مؤقّت**: httpx ReadError/Timed out ×3. أزرار بلا معالِج 0.
+**مُصلَح الآن**: `[pdf_arabic] تعذّر تسجيل أي خط عربي` (11-16) — قوائم
+`comprehensive_report_pdf`/`data_analysis_pdf` خطوط ويندوز فقط للعريض ⇒
+Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic-{Regular,Bold}.ttf`
+المضمَّن قبل السقوط (WARNING بدل ERROR). **مفتوح**: `[patient_attachments_bundle]
+فشل تجميع المرفقات` ×3 (11-16→17) — يحتاج traceback من السجل.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

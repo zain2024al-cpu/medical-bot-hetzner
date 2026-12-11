@@ -140,6 +140,24 @@ def pick_font(candidates: list, fallback: str = "Helvetica") -> str:
             tried.append(f"{name}({path}): {type(exc).__name__}")
             continue
 
+    # ⚠️ شبكة أخيرة: الخط العربي المضمَّن في المستودع (assets/fonts).
+    # قوائم comprehensive_report_pdf/data_analysis_pdf كانت خطوط ويندوز فقط
+    # للعريض (وNoto غير مثبّت دائماً على الخادم) ⇒ مربعات في الملف الشامل
+    # (سجل 2026-11-16). الملف موجود دائماً مع الشيفرة فيعمل على أي خادم.
+    import os
+    names = " ".join(str(x) for c in candidates for x in c).lower()
+    bold = "bd" in names or "bold" in names
+    bundled = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
+                           "assets", "fonts", "Arabic-Bold.ttf" if bold else "Arabic-Regular.ttf")
+    bname = "BundledArBd" if bold else "BundledAr"
+    try:
+        pdfmetrics.registerFont(TTFont(bname, os.path.normpath(bundled)))
+        logger.warning("[pdf_arabic] لا خط من القائمة متاح — استُعمل المضمَّن %s (%s)",
+                       bname, " | ".join(tried))
+        return bname
+    except Exception as exc:
+        tried.append(f"{bname}({bundled}): {type(exc).__name__}")
+
     # لا يجوز أن يمرّ هذا بصمت — النتيجة مستند عربي غير مقروء
     logger.error(
         "[pdf_arabic] تعذّر تسجيل أي خط عربي — سيظهر النص مربعات! "
