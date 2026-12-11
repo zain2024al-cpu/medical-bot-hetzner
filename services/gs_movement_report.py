@@ -279,7 +279,7 @@ def build_pdf(sections: list[Section], title: str, start: date, end: date) -> io
         SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether,
     )
 
-    from services.pdf_arabic import ar, pick_font
+    from services.pdf_arabic import ar, ar_wrap, pick_font
 
     FN = pick_font(_FONT_CANDIDATES)
     FB = pick_font(_FONT_BOLD_CANDIDATES, fallback=FN)
@@ -303,7 +303,12 @@ def build_pdf(sections: list[Section], title: str, start: date, end: date) -> io
     h3 = ParagraphStyle("h3", fontName=FB, fontSize=10.5, alignment=TA_RIGHT,
                         textColor=colors.HexColor("#2E5597"), leading=14)
 
-    def P(txt, st=cell):
+    def P(txt, st=cell, width=None):
+        # ⚠️ مع عرض العمود: اللفّ قبل إعادة الترتيب (ar_wrap) — وإلا لفّ
+        # reportlab نصاً معكوساً مسبقاً فظهرت أسطر المرافقين مقلوبة/مبعثرة
+        # (تقرير الواصلين 2026-12-10: أول الأسماء ينزل للسطر الثاني).
+        if width:
+            return Paragraph(ar_wrap(str(txt), st.fontName, st.fontSize, width - 10), st)
         return Paragraph(ar(str(txt)), st)
 
     base_style = [
@@ -319,13 +324,14 @@ def build_pdf(sections: list[Section], title: str, start: date, end: date) -> io
 
     def table(headers, rows, shares, *, total_row=None, right_cols=()):
         """الأعمدة بترتيب القراءة (يمين ← يسار) — تُعكَس هنا للـPDF."""
-        data = [[P(h, head) for h in reversed(headers)]]
+        widths = [content_w * s for s in shares]
+        data = [list(reversed([P(h, head, w) for h, w in zip(headers, widths)]))]
         for r in rows:
-            cells = [P(v, cell_r if i in right_cols else cell) for i, v in enumerate(r)]
+            cells = [P(v, cell_r if i in right_cols else cell, widths[i]) for i, v in enumerate(r)]
             data.append(list(reversed(cells)))
         style = list(base_style)
         if total_row is not None:
-            data.append(list(reversed([P(v, cell_b) for v in total_row])))
+            data.append(list(reversed([P(v, cell_b, w) for v, w in zip(total_row, widths)])))
             style.append(total_fill)
         t = Table(data, colWidths=[content_w * s for s in reversed(shares)],
                   hAlign="CENTER", repeatRows=1)

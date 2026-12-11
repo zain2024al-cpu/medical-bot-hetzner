@@ -273,7 +273,7 @@ def build_pdf(rep: ResidencyReport) -> io.BytesIO:
     from reportlab.lib.units import cm
     from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 
-    from services.pdf_arabic import ar, pick_font
+    from services.pdf_arabic import ar, ar_wrap, pick_font
     from services.gs_movement_report import _FONT_CANDIDATES, _FONT_BOLD_CANDIDATES
 
     FN = pick_font(_FONT_CANDIDATES)
@@ -293,13 +293,17 @@ def build_pdf(rep: ResidencyReport) -> io.BytesIO:
     warn = ParagraphStyle("w", parent=sub, fontName=FB, textColor=colors.HexColor("#B00020"))
     ok = ParagraphStyle("o", parent=sub, fontName=FB, textColor=colors.HexColor("#1B7F3B"))
 
-    def P(v, st=cell):
+    def P(v, st=cell, width=None):
+        # اللفّ قبل إعادة الترتيب — انظر gs_movement_report.P
+        if width:
+            return Paragraph(ar_wrap(str(v), st.fontName, st.fontSize, width - 10), st)
         return Paragraph(ar(str(v)), st)
 
     def table(headers, rows, shares, *, total_row=None, right_cols=()):
-        data = [[P(h, head) for h in reversed(headers)]]
+        widths = [W * s for s in shares]
+        data = [list(reversed([P(h, head, w) for h, w in zip(headers, widths)]))]
         for r in rows:
-            data.append(list(reversed([P(v, cell_r if i in right_cols else cell)
+            data.append(list(reversed([P(v, cell_r if i in right_cols else cell, widths[i])
                                        for i, v in enumerate(r)])))
         style = [
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#DCE6F1")),
@@ -308,7 +312,7 @@ def build_pdf(rep: ResidencyReport) -> io.BytesIO:
             ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
         ]
         if total_row is not None:
-            data.append(list(reversed([P(v, cell_b) for v in total_row])))
+            data.append(list(reversed([P(v, cell_b, w) for v, w in zip(total_row, widths)])))
             style.append(("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#F2F6FC")))
         t = Table(data, colWidths=[W * s for s in reversed(shares)], hAlign="CENTER", repeatRows=1)
         t.setStyle(TableStyle(style))
