@@ -122,7 +122,8 @@ def test_multi_session_chemo_asks_session_number(SL):
     log, ctx = [], _ctx(patient_id=3)
     asyncio.run(op.start_plan_step(_Msg(log), ctx, "chemo"))
     _txt(log, ctx, "6"); _txt(log, ctx, "2")
-    assert _cb(log, ctx, "oplan:mode:2") == TREATMENT_CHEMO_SESSION_NUMBER
+    assert _cb(log, ctx, "oplan:mode:more") == PLAN_SESSIONS_COUNT
+    assert _txt(log, ctx, "2") == TREATMENT_CHEMO_SESSION_NUMBER
     assert "chemo_sess:none" in _buttons(log[-1][1])
     assert "(من 2)" in log[-1][0]
     assert "جلستان في كل دورة" in ctx.user_data["report_tmp"]["treatment_plan_summary"]
@@ -135,7 +136,8 @@ def test_texts_and_more_sessions_count(SL):
     _txt(log, ctx, "6"); _txt(log, ctx, "1")
     assert "عدد الجلسات في كل دورة؟" in log[-1][0]
     labels = [b.text for r in log[-1][1].inline_keyboard for b in r]
-    assert "1️⃣ جلسة واحدة فقط" in labels and "2️⃣ جلستين" in labels
+    assert labels[:2] == ["1️⃣ جلسة واحدة فقط", "🔢 جلستين أو أكثر (أدخل العدد)"]
+    assert "oplan:mode:2" not in _buttons(log[-1][1])          # اختياران فقط
     assert _cb(log, ctx, "oplan:mode:more") == PLAN_SESSIONS_COUNT
     assert _txt(log, ctx, "1") == PLAN_SESSIONS_COUNT          # أقل من 2 ⇒ يبقى
     assert _txt(log, ctx, "4") == TREATMENT_CHEMO_SESSION_NUMBER

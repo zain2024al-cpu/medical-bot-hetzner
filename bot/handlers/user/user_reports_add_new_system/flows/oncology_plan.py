@@ -101,11 +101,11 @@ def screen(state, context):
                 "يُحفَظ مع الخطة، ويمكن تعديله لاحقاً.",
                 InlineKeyboardMarkup([
                     [InlineKeyboardButton("1️⃣ جلسة واحدة فقط", callback_data="oplan:mode:single")],
-                    [InlineKeyboardButton("2️⃣ جلستين", callback_data="oplan:mode:2")],
-                    [InlineKeyboardButton("🔢 أكثر من جلستين (أدخل العدد)", callback_data="oplan:mode:more")],
+                    # اختياران فقط (بطلب المستخدم) — «oplan:mode:2» ما زال مقبولاً لرسائل قديمة
+                    [InlineKeyboardButton("🔢 جلستين أو أكثر (أدخل العدد)", callback_data="oplan:mode:more")],
                     _nav_row()]))
     if state == PLAN_SESSIONS_COUNT:
-        return (f"{head}\n\n🔢 **كم عدد الجلسات في كل دورة؟**\n\nأدخل رقماً (مثال: 3 جلسات)",
+        return (f"{head}\n\n🔢 **كم عدد الجلسات في كل دورة؟**\n\nأدخل رقماً (مثال: 2 أو 3 جلسات)",
                 InlineKeyboardMarkup([_nav_row()]))
     if state == PLAN_NEXT:
         total, last = p.get("total"), p.get("last") or 0
