@@ -255,45 +255,82 @@ def _label_for(att: dict) -> str:
     return f"{date_str} — {dept}"
 
 
-def _merge_downloaded_pages(items: list[tuple[dict, bytes, bool]]) -> tuple[io.BytesIO | None, int, list[dict]]:
-    """الجزء الحسابي الثقيل فقط (تحويل صور→PDF ودمج الصفحات) — دالة متزامنة
-    عادية تُشغَّل داخل asyncio.to_thread حتى لا تُجمِّد حلقة أحداث البوت
-    الوحيدة (وبالتالي كل المستخدمين الآخرين) طوال مدة معالجة كل الصفحات."""
+# ⚠️ حدّ تيليجرام لرفع ملف من البوت 50MB — تجاوزه ⇒ NetworkError
+# «Request Entity Too Large (413)» ويضيع الملف كله (سجل 2026-11-16/17 ×3).
+# هامش أمان لأن حجم الملف المدموج يزيد قليلاً عن مجموع أجزائه.
+_PART_LIMIT_BYTES = 45 * 1024 * 1024
+
+
+def _attachment_pdf_bytes(raw: bytes, is_image: bool) -> tuple[bytes, int]:
+    """مرفق واحد ⇒ (PDF مستقل، عدد صفحاته)."""
     from PIL import Image
+    from pypdf import PdfReader
+
+    if is_image:
+        img = Image.open(io.BytesIO(raw)).convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, format="PDF", resolution=150.0)
+        data = buf.getvalue()
+    else:
+        data = raw
+    return data, len(PdfReader(io.BytesIO(data)).pages)
+
+
+def _write_part(chunks: list[bytes]) -> io.BytesIO:
     from pypdf import PdfReader, PdfWriter
-
     writer = PdfWriter()
-    page_count = 0
-    failed: list[dict] = []
-
-    for att, raw, is_image in items:
-        try:
-            if is_image:
-                img = Image.open(io.BytesIO(raw)).convert("RGB")
-                page_buf = io.BytesIO()
-                img.save(page_buf, format="PDF", resolution=150.0)
-                page_buf.seek(0)
-                reader = PdfReader(page_buf)
-            else:
-                reader = PdfReader(io.BytesIO(raw))
-
-            for page in reader.pages:
-                writer.add_page(page)
-            page_count += len(reader.pages)
-        except Exception:
-            logger.exception(f"[patient_attachments_bundle] فشل دمج مرفق id={att.get('id')}")
-            failed.append(att)
-
-    if page_count == 0:
-        return None, 0, failed
-
+    for data in chunks:
+        for page in PdfReader(io.BytesIO(data)).pages:
+            writer.add_page(page)
     out = io.BytesIO()
     writer.write(out)
     out.seek(0)
-    return out, page_count, failed
+    return out
 
 
-async def _build_combined_pdf(bot, attachments: list[dict]) -> tuple[io.BytesIO | None, int, list[dict]]:
+def _merge_downloaded_pages(
+    items: list[tuple[dict, bytes, bool]], limit: int = _PART_LIMIT_BYTES,
+) -> tuple[list[tuple[io.BytesIO, int]], int, list[dict]]:
+    """الجزء الحسابي الثقيل فقط (تحويل صور→PDF ودمج الصفحات) — دالة متزامنة
+    عادية تُشغَّل داخل asyncio.to_thread حتى لا تُجمِّد حلقة أحداث البوت
+    الوحيدة (وبالتالي كل المستخدمين الآخرين) طوال مدة معالجة كل الصفحات.
+
+    يعيد ([(ملف جزء، صفحاته)…]، مجموع الصفحات، المرفقات المتعذّرة). الأجزاء
+    تُقسَم بالترتيب بحيث لا يتجاوز أيّ منها `limit`؛ مرفق واحد أكبر من الحد
+    وحده يُعاد ضمن المتعذّرة فيُرسَل منفرداً بمعرّفه في تيليجرام (بلا رفع)."""
+    parts: list[tuple[io.BytesIO, int]] = []
+    failed: list[dict] = []
+    cur: list[bytes] = []
+    cur_size = cur_pages = total_pages = 0
+
+    def flush():
+        nonlocal cur, cur_size, cur_pages
+        if cur:
+            parts.append((_write_part(cur), cur_pages))
+        cur, cur_size, cur_pages = [], 0, 0
+
+    for att, raw, is_image in items:
+        try:
+            data, n = _attachment_pdf_bytes(raw, is_image)
+        except Exception:
+            logger.exception(f"[patient_attachments_bundle] فشل دمج مرفق id={att.get('id')}")
+            failed.append(att)
+            continue
+        if len(data) > limit:
+            logger.warning(f"[patient_attachments_bundle] مرفق id={att.get('id')} أكبر من حدّ الجزء — يُرسَل منفرداً")
+            failed.append(att)
+            continue
+        if cur and cur_size + len(data) > limit:
+            flush()
+        cur.append(data)
+        cur_size += len(data)
+        cur_pages += n
+        total_pages += n
+    flush()
+    return parts, total_pages, failed
+
+
+async def _build_combined_pdf(bot, attachments: list[dict]) -> tuple[list[tuple[io.BytesIO, int]], int, list[dict]]:
     """يحمّل كل مرفق (I/O شبكي — يبقى async) ثم يدمجها ضمن ملف PDF واحد
     (صور كصفحات + صفحات أي مستند PDF مدمجة بترتيبها) عبر خيط منفصل. يعيد
     (الملف الناتج أو None عند عدم وجود أي صفحة قابلة للدمج، عدد الصفحات،
@@ -321,9 +358,9 @@ async def _build_combined_pdf(bot, attachments: list[dict]) -> tuple[io.BytesIO 
             logger.exception(f"[patient_attachments_bundle] فشل تحميل مرفق id={att.get('id')}")
             leftovers.append(att)
 
-    pdf_buf, page_count, merge_failed = await asyncio.to_thread(_merge_downloaded_pages, downloaded)
+    parts, page_count, merge_failed = await asyncio.to_thread(_merge_downloaded_pages, downloaded)
     leftovers.extend(merge_failed)
-    return pdf_buf, page_count, leftovers
+    return parts, page_count, leftovers
 
 
 async def _send_leftover(bot, chat_id: int, att: dict) -> None:
@@ -434,23 +471,27 @@ async def _build_and_send(
                 logger.debug("تم تجاهل استثناء في _on_patient_selected", exc_info=True)
             return
 
-        pdf_buf, page_count, leftovers = await _build_combined_pdf(context.bot, attachments)
+        parts, page_count, leftovers = await _build_combined_pdf(context.bot, attachments)
         chat_id = update.effective_chat.id
 
-        if pdf_buf is not None:
-            filename = build_medical_pdf_filename(
-                patient_name=patient_name,
-                workflow_type="المرفقات" if start else "كل_المرفقات",
-            )
+        filename = build_medical_pdf_filename(
+            patient_name=patient_name,
+            workflow_type="المرفقات" if start else "كل_المرفقات",
+        )
+        for i, (part_buf, part_pages) in enumerate(parts, start=1):
+            part_label = f"🧩 الجزء {i} من {len(parts)} ({part_pages} صفحة)\n" if len(parts) > 1 else ""
+            part_name = (filename.replace(".pdf", f"_جزء{i}.pdf") if len(parts) > 1 else filename)
             caption = (
                 f"📎 *المرفقات الطبية*\n"
                 f"👤 {patient_name}\n"
                 f"📅 {period_label}\n"
+                f"{part_label}"
                 f"📄 {page_count} صفحة — من {len(attachments)} مرفق ({len(reports_covered)} تقرير)"
             )
             await context.bot.send_document(
-                chat_id=chat_id, document=pdf_buf, filename=filename,
+                chat_id=chat_id, document=part_buf, filename=part_name,
                 caption=caption, parse_mode=ParseMode.MARKDOWN,
+                write_timeout=180, read_timeout=180,
             )
 
         if leftovers:
@@ -462,7 +503,7 @@ async def _build_and_send(
             for att in leftovers:
                 await _send_leftover(context.bot, chat_id, att)
 
-        if pdf_buf is None and not leftovers:
+        if not parts and not leftovers:
             await context.bot.send_message(
                 chat_id=chat_id,
                 text=f"❌ تعذّر تجهيز أي مرفق للمريض *{patient_name}*.",

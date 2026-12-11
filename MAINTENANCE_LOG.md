@@ -9283,8 +9283,12 @@ pm2 الحقيقية بالتكرار + الأزرار بلا معالِج + م�
 **مُصلَح الآن**: `[pdf_arabic] تعذّر تسجيل أي خط عربي` (11-16) — قوائم
 `comprehensive_report_pdf`/`data_analysis_pdf` خطوط ويندوز فقط للعريض ⇒
 Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic-{Regular,Bold}.ttf`
-المضمَّن قبل السقوط (WARNING بدل ERROR). **مفتوح**: `[patient_attachments_bundle]
-فشل تجميع المرفقات` ×3 (11-16→17) — يحتاج traceback من السجل.
+المضمَّن قبل السقوط (WARNING بدل ERROR). **`[patient_attachments_bundle] فشل تجميع
+المرفقات` ×3** (11-16→17): `NetworkError: Request Entity Too Large (413)` — الملف
+المدموج تجاوز حدّ رفع البوت (50MB) فضاع كله. الآن `_merge_downloaded_pages`
+يقسّم بالترتيب إلى أجزاء ≤45MB (`_PART_LIMIT_BYTES`) تُرسَل «الجزء i من n»،
+ومرفق منفرد أكبر من الحدّ يُرسَل وحده بمعرّف تيليجرام (بلا رفع) + مهلة
+رفع 180ث. اختبار: `tests/test_attachments_bundle_split.py` (3) · pytest ⇒ 220.
 
 ## 📋 كيفية استخدام هذا السجل
 
