@@ -169,6 +169,46 @@ async def patient_inline_query_handler(update: Update, context: ContextTypes.DEF
         traceback.print_exc()
 
 
+RECENT_PATIENTS_LIMIT = 5
+
+
+def recent_patients_for(tg_id: int, city=None, limit: int = RECENT_PATIENTS_LIMIT) -> list[tuple[int, str]]:
+    """آخر مرضى كتب لهم هذا المترجم تقارير، الأحدث أولاً، بلا تكرار.
+
+    يطبّق نفس قاعدة الظهور في قائمة الاختيار (report_flow_patient_visible):
+    المسافر/المؤرشف، مرضى الصيدلية، المرافقون، وفصل تشناي ⇒ لا يظهرون هنا
+    أيضاً — الزر اختصار للقائمة نفسها لا باب جانبي حولها."""
+    from db.models import Report
+    from shared.selectors.patient_selector._data import report_flow_patient_visible
+
+    with SessionLocal() as s:
+        rows = (
+            s.query(Report.patient_id)
+            .filter(Report.submitted_by_user_id == tg_id, Report.patient_id.isnot(None))
+            .order_by(Report.created_at.desc(), Report.id.desc())
+            .limit(80)
+            .all()
+        )
+        ordered: list[int] = []
+        for (pid,) in rows:
+            if pid not in ordered:
+                ordered.append(pid)
+        if not ordered:
+            return []
+        patients = {p.id: p for p in s.query(Patient).filter(Patient.id.in_(ordered)).all()}
+        out: list[tuple[int, str]] = []
+        for pid in ordered:
+            p = patients.get(pid)
+            name = (p.full_name or "").strip() if p else ""
+            if not name or not report_flow_patient_visible(
+                    p.patient_type, city, getattr(p, "archived_at", None)):
+                continue
+            out.append((pid, name))
+            if len(out) >= limit:
+                break
+        return out
+
+
 async def render_patient_selection(message, context, query=None):
     """عرض شاشة اختيار المريض (menu view).
     - query: إذا مُمرَّر يُعدَّل الرسالة (للرجوع). وإلا ترسل رسالة جديدة.
@@ -177,7 +217,21 @@ async def render_patient_selection(message, context, query=None):
     # حفظ السياق: menu view (list_open=False)
     SelectorContext.save_patient(context, list_open=False, list_page=0)
 
+    # 🕘 آخر مرضى هذا المترجم — اختيار بضغطة بدل البحث كل مرة.
+    # المحادثة خاصة دائماً هنا ⇒ chat.id هو آيدي المستخدم.
+    recent: list[tuple[int, str]] = []
+    try:
+        chat = getattr(message, "chat", None)
+        if chat is not None and getattr(chat, "type", "private") == "private":
+            recent = recent_patients_for(chat.id, context.user_data.get("report_city"))
+    except Exception:
+        logger.warning("تعذّر جلب آخر المرضى — تُعرض الشاشة بدونها", exc_info=True)
+
     keyboard = [
+        [InlineKeyboardButton(f"🕘 {name[:40]}", callback_data=f"patient_recent:{pid}")]
+        for pid, name in recent
+    ]
+    keyboard += [
         [
             InlineKeyboardButton("📋 عرض جميع الأسماء", callback_data="patient:show_list:0"),
             InlineKeyboardButton("🔍 بحث عن مريض", switch_inline_query_current_chat=""),
@@ -189,6 +243,8 @@ async def render_patient_selection(message, context, query=None):
     ]
 
     text = screen_header(icon="👤", title="اختيار المريض", step=2, total_steps=6)
+    if recent:
+        text += "\n\n🕘 **آخر مرضاك** — اضغط الاسم مباشرة"
     text += "\n\n• 📋 **عرض جميع الأسماء** — قائمة كاملة مرتبة أبجدياً\n• 🔍 **بحث** — اكتب الاسم مباشرة"
     markup = InlineKeyboardMarkup(keyboard)
 
@@ -406,6 +462,37 @@ async def handle_patient_selection(
     if query.data.startswith("patient:show_list:") or query.data == "patient:back_to_menu":
         return await handle_patient_list_callback(update, context)
     
+    # 🕘 اختيار من «آخر مرضاك»
+    if query.data.startswith("patient_recent:"):
+        from shared.selectors.patient_selector._data import report_flow_patient_visible
+        try:
+            pid = int(query.data.split(":", 1)[1])
+            with SessionLocal() as s:
+                patient = s.query(Patient).filter_by(id=pid).first()
+                name = (patient.full_name or "").strip() if patient else ""
+                visible = bool(name) and report_flow_patient_visible(
+                    patient.patient_type, context.user_data.get("report_city"),
+                    getattr(patient, "archived_at", None))
+        except Exception:
+            logger.error("❌ خطأ في اختيار مريض من آخر المرضى", exc_info=True)
+            name, visible = "", False
+        if not visible:
+            # سافر/أُرشف/حُذف منذ عرض الزر ⇒ أعِد رسم الشاشة بالقائمة المحدَّثة
+            await query.answer("⚠️ هذا المريض لم يعد متاحاً للاختيار", show_alert=True)
+            await render_patient_selection(query.message, context, query=query)
+            return STATE_SELECT_PATIENT
+        tmp = context.user_data.setdefault("report_tmp", {})
+        tmp["patient_name"] = name
+        tmp["patient_id"] = pid
+        tmp.setdefault("step_history", []).append(STATE_SELECT_PATIENT)
+        tmp.pop("_patient_names_list", None)
+        await query.edit_message_text(
+            f"✅ **تم اختيار المريض**\n\n👤 **المريض:**\n{escape_markdown_v1(name)}",
+            parse_mode="Markdown",
+        )
+        await show_hospitals_menu(query.message, context)
+        return STATE_SELECT_HOSPITAL
+
     # ✅ معالجة اختيار المريض من القائمة (باستخدام الفهرس)
     if query.data.startswith("patient_idx:"):
         try:

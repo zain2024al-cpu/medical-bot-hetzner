@@ -9290,6 +9290,19 @@ Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic
 ومرفق منفرد أكبر من الحدّ يُرسَل وحده بمعرّف تيليجرام (بلا رفع) + مهلة
 رفع 180ث. اختبار: `tests/test_attachments_bundle_split.py` (3) · pytest ⇒ 220.
 
+### 2026-12-11 (١٦١) — 🕘 «آخر مرضاك» في شاشة اختيار المريض
+
+`patient_handlers.recent_patients_for(tg_id, city)`: آخر 5 مرضى (بلا تكرار،
+الأحدث أولاً) من `Report.submitted_by_user_id == tg_id` (تُحفظ `patient_id`
+عند النشر — flows/shared.py). يمرّ كل اسم بـ`report_flow_patient_visible`
+نفسها ⇒ المسافر/الصيدلية/المرافق/تشناي لا تتسرّب عبر الاختصار. أزرار
+`patient_recent:<id>` أعلى `render_patient_selection`؛ الفرع في
+`handle_patient_selection` يعيد التحقق من الظهور عند الضغط (زر قديم لمريض
+سافر بعدها ⇒ تنبيه وإعادة رسم). ⚠️ `STATE_SELECT_PATIENT == R_PATIENT` (نفس
+الرقم) ⇒ المفتاح الثاني في `states` يطغى؛ النمط مضاف في الاثنين. فشل
+الاستعلام لا يكسر الشاشة (تُعرض بدونها). اختبار `tests/test_recent_patients.py`
+(3) · pytest ⇒ 223.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في
