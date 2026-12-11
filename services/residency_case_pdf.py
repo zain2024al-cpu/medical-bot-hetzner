@@ -1,7 +1,10 @@
 # services/residency_case_pdf.py
-# PDF لـ"🖨️ طباعة ملف الحالة" — ملف واحد منظّم يجمع المريض وكل مرافقيه:
-# بيانات أساسية + صورة شخصية + حالة الإقامة الحالية + آخر إصدار (تاريخه
-# وملفه) + وثائقه المستقلة، ثم جدول ملخّص في النهاية.
+# PDF لـ"🖨️ طباعة ملف الحالة" — ملف واحد منظّم يجمع المريض وكل مرافقيه.
+# التخطيط (أُعيد تصميمه 2026-12-12 بعد شكوى «غير منظم وعشوائي»):
+#   الصفحة 1: شريط العنوان + جدول بيانات الحالة + جدول الملخّص.
+#   ثم لكل شخص صفحة جديدة: شريط الاسم/الصفة ← بطاقة (الصورة + جدول
+#   البيانات) ← أقسام (وثائق الوصول، الإقامة، الوثائق) كل وثيقة في إطار
+#   بتسمية لا تنفصل عن صورتها.
 #
 # ✅ دالة نقية متزامنة بلا أي استدعاء Telegram/DB داخلها — تستقبل قاموس
 # `case` جاهزاً (بايتات الصور/الملفات مُنزَّلة مسبقاً من المتصل غير
@@ -70,8 +73,9 @@ def _ar_wrap(text, font_name: str, font_size: float, max_width_pts: float) -> st
 def _colors():
     from reportlab.lib import colors
     return {
-        "primary":   colors.HexColor("#424242"),
-        "light_bg":  colors.HexColor("#F0F0F0"),
+        "primary":   colors.HexColor("#37474F"),
+        "light_bg":  colors.HexColor("#ECEFF1"),
+        "zebra":     colors.HexColor("#F7F8F9"),
         "grid":      colors.HexColor("#CCCCCC"),
         "text_dark": colors.HexColor("#212121"),
         "text_gray": colors.HexColor("#777777"),
@@ -147,7 +151,7 @@ def build_case_pdf(case: dict) -> io.BytesIO:
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.enums import TA_RIGHT, TA_CENTER
     from reportlab.platypus import (
-        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether,
+        SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, KeepTogether, PageBreak,
     )
 
     C = _colors()
@@ -171,6 +175,16 @@ def build_case_pdf(case: dict) -> io.BytesIO:
         # ⚠️ كان TA_CENTER: أسطر مثل "لا توجد إقامة مرفوعة." تظهر في وسط
         # الصفحة وسط نصّ كلّه يمينيّ — تبدو تائهة وغير مرتبطة بعنوانها.
         "note":   S("note",  fontSize=9,  leading=12, alignment=TA_RIGHT, textColor=C["text_gray"]),
+        "note_c": S("notec", fontSize=9,  leading=12, alignment=TA_CENTER, textColor=C["text_gray"]),
+        "title_w": S("titlew", fontSize=18, leading=23, alignment=TA_CENTER, textColor=C["white"], fontName=FNB),
+        "bar":    S("bar",   fontSize=13, leading=17, alignment=TA_RIGHT,  textColor=C["white"], fontName=FNB),
+        "sec":    S("sec",   fontSize=11.5, leading=15, alignment=TA_RIGHT, textColor=C["primary"], fontName=FNB),
+        "cap_meta": S("capm", fontSize=9.5, leading=13, alignment=0, textColor=C["text_dark"]),
+        "cap_key":  S("capk", fontSize=9, leading=13, alignment=TA_RIGHT, textColor=C["text_gray"]),
+        "cap":    S("cap",   fontSize=10, leading=13, alignment=TA_RIGHT,  textColor=C["text_dark"], fontName=FNB),
+        "th_w":   S("thw",   fontSize=9,  leading=12, alignment=TA_CENTER, textColor=C["white"], fontName=FNB),
+        "td_r":   S("tdr",   fontSize=10, leading=13, alignment=TA_RIGHT,  textColor=C["text_dark"]),
+        "td_lbl": S("tdl",   fontSize=9.5, leading=13, alignment=TA_RIGHT, textColor=C["primary"], fontName=FNB),
     }
 
     def P(txt, style_key="body") -> Paragraph:
@@ -202,288 +216,282 @@ def build_case_pdf(case: dict) -> io.BytesIO:
     )
     story = []
 
-    # ── رأس ملف الحالة ────────────────────────────────────────────────────────
-    story.append(P("🏠 ملف الحالة", "title"))
-    story.append(Spacer(1, 0.3 * cm))
-    header_lines = [
-        f"رقم الحالة: {case.get('case_no', '')}",
-        f"اسم المريض: {case.get('patient_name', '')}",
-        f"عدد المرافقين: {case.get('companion_count', 0)}",
-        f"تاريخ الإصدار: {case.get('created_at', '')}",
-    ]
-    for line in header_lines:
-        story.append(P(line, "body_b"))
+    def _clean_status(text) -> str:
+        """«تم التقديم(قيد الانتظار)» ⇒ «تم التقديم — قيد الانتظار».
+        ⚠️ الأقواس الملاصقة لنص عربي تنقلب بخوارزمية bidi فتظهر في الطباعة
+        «(الحالة الحالية: تم التقديم)قيد الانتظار» — رُصِد في ملف حقيقي."""
+        t = re.sub(r"\s*\(([^)]*)\)\s*", r" — \1 ", str(text or ""))
+        return re.sub(r"\s+", " ", t).strip(" —")
+
+    def _bar(text, style_key="bar", bg=None, pad=6):
+        """شريط عنوان ملوَّن بعرض الصفحة."""
+        t = Table([[P(text, style_key)]], colWidths=[content_width])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, -1), bg or C["primary"]),
+            ("TOPPADDING", (0, 0), (-1, -1), pad), ("BOTTOMPADDING", (0, 0), (-1, -1), pad),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        return t
+
+    def _section_title(text):
+        """عنوان قسم داخل ملف الشخص: نص غامق بخط سفلي."""
+        t = Table([[P(text, "sec")]], colWidths=[content_width])
+        t.setStyle(TableStyle([
+            ("LINEBELOW", (0, 0), (-1, -1), 1.2, C["primary"]),
+            ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 2), ("LEFTPADDING", (0, 0), (-1, -1), 2),
+        ]))
+        return t
+
+    def _kv_table(rows, width, label_ratio=0.38):
+        """جدول «عنوان | قيمة» — العنوان يمين (عمود أخير) بخلفية رمادية."""
+        lw = width * label_ratio
+        data = [[P_wrap(v if v not in (None, "") else "—", "td_r", width - lw), P(k, "td_lbl")]
+                for k, v in rows]
+        t = Table(data, colWidths=[width - lw, lw])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (1, 0), (1, -1), C["light_bg"]),
+            ("GRID", (0, 0), (-1, -1), 0.4, C["grid"]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6), ("LEFTPADDING", (0, 0), (-1, -1), 6),
+        ]))
+        return t
+
+    # ── الصفحة الأولى: الرأس + بيانات الحالة + الملخّص ─────────────────────────
+    story.append(_bar(f"ملف الحالة رقم {case.get('case_no', '')}", "title_w", pad=10))
     story.append(Spacer(1, 0.4 * cm))
+    half = content_width / 2
+    info_l = _kv_table([("عدد المرافقين", str(case.get("companion_count", 0))),
+                        ("تاريخ الإصدار", case.get("created_at", ""))], half - 0.2 * cm)
+    info_r = _kv_table([("اسم المريض", case.get("patient_name", "")),
+                        ("رقم الحالة", str(case.get("case_no", "")))], half - 0.2 * cm)
+    grid = Table([[info_l, info_r]], colWidths=[half, half])
+    grid.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"),
+                              ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                              ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+    story.append(grid)
+    story.append(Spacer(1, 0.6 * cm))
 
     people = case.get("people", [])
-    photo_max = (4.5 * cm, 4.5 * cm)
-    # ✅ ارتفاع الحد الأقصى كان 9سم فقط — صغير جداً لصور المستندات
-    # الرأسية (جواز/تأشيرة/إقامة المصوَّرة بالهاتف عادة طولية)، فيقيّدها
-    # الارتفاع القصير فتظهر ضيقة جداً مقارنة بعرض الصفحة المتاح (شكوى
-    # "المقاسات صغيرة وبقية الصفحة فاضية"). رُفِع لقرابة ارتفاع الصفحة
-    # القابل للطباعة فعلياً حتى تستغل الصور الطولية عرض الصفحة كاملاً.
-    # ⚠️ السقف مُعايَر بالقياس لا بالتقدير: جُرِّبت 9/10/11/12/13سم على
-    # حالتين (بسيطة وغنيّة بالوثائق) وقِيس عدد الصفحات والفراغ المهدور.
-    #   9سم  ⇒ 2ص و5ص، متوسط فراغ 13% و19%، أسوأ صفحة 16%
-    #   12سم ⇒ 3ص و6ص، متوسط فراغ 32% و23%، أسوأ صفحة 81%  ← صفحة شبه فارغة
-    # الثمن: الوثيقة الأفقية تُعرَض بعرض 13.7سم بدل 16.9سم (81%) — مقابل
-    # اختفاء الصفحات شبه الفارغة التي شُكِي منها.
-    file_max = (content_width * 0.95, 9 * cm)
+    photo_max = (4.2 * cm, 5.0 * cm)
+    # صور الوثائق: عرض ثابت تقريباً وارتفاع أقصى 9.5سم (انظر قياسات سابقة —
+    # الارتفاع الأكبر يصنع صفحات شبه فارغة).
+    file_max = (content_width - 1.0 * cm, 9.5 * cm)
 
-    # ✅ كل ملف/وثيقة يتبيّن أنه PDF حقيقي (Form C الرسمية غالباً PDF لا
-    # صورة) لا يمكن تضمينه كـImage داخل النص المتدفّق — يُجمَع هنا ليُدمَج
-    # كصفحات كاملة في نهاية الملف (بعد صفحة فاصلة تُعرِّف صاحبه ونوعه)،
-    # بدل إسقاطه بصمت كما كان يحدث سابقاً.
     pdf_attachments: list[tuple[str, bytes]] = []
 
-    def _attachment_flowables(label: str, data: bytes | None, person_name: str):
+    def _doc_box(label: str, data: bytes | None, person_name: str, meta: list | None = None):
+        """كل وثيقة في إطار: شريط تسمية رمادي فوق محتواها (صورة/ملاحظة).
+        يُعاد كـKeepTogether فلا تنفصل التسمية عن صورتها أبداً."""
         kind = _classify_attachment(data)
-        if kind == "none":
-            return [P(f"- {label}: لا يوجد ملف مرفوع بعد.", "note")]
+        body = None
         if kind == "image":
             img = _embed_image(data, *file_max)
             if img is not None:
-                img.hAlign = "RIGHT"
-                # ⚠️ التسمية تُقرَن بصورتها **وحدها** (KeepTogether) — لا
-                # بعنوان القسم أيضاً. كان القرن الثلاثي (عنوان + تسمية +
-                # صورة ١٣سم) عبر `_section` كتلة واحدة لا تتّسع أبداً في
-                # بقية الصفحة، فتُدفَع كلها وتترك 53% فراغاً (قِيس فعلياً).
-                # فأُزيل القرن بالعنوان — لكن ترك التسمية بلا قرن بصورتها
-                # كشف عطباً معاكساً مرصوداً فعلياً (ملف الحالة #48، صفحة
-                # نصفها فارغ): التسمية صغيرة فتتّسع وتُطبَع، ثم صورتها
-                # وحدها لا تتّسع فتُؤجَّل إلى الصفحة التالية — تسمية معلَّقة
-                # فوق فراغ بحجم الصورة تقريباً. القرن الثنائي (تسمية+صورة
-                # فقط، بلا عنوان) ينقلهما معاً حين لا يتّسعان، بلا ذلك
-                # الفراغ وبلا عودة الهدر الثلاثي (`_section` تتعرّف على
-                # هذا القرن ولا تضمّ العنوان إليه — انظرها أدناه).
-                return [KeepTogether([P(f"- {label}", "body"), img])]
-            return [P(f"- {label} ✅ (تعذّر عرض الصورة)", "note")]
-        if kind == "pdf":
+                img.hAlign = "CENTER"
+                body = img
+            else:
+                body = P("تعذّر عرض الصورة — راجعها داخل البوت", "note_c")
+        elif kind == "pdf":
             pdf_attachments.append((f"{person_name} — {label}", data))
-            return [P(f"- {label} ✅ (ملف PDF — الصفحات مرفقة في نهاية هذا الملف)", "body")]
-        return [P(f"- {label} ✅ (نوع ملف غير مدعوم للمعاينة هنا — راجعه داخل البوت)", "note")]
+            body = P("ملف PDF — صفحاته مرفقة في نهاية هذا الملف", "note_c")
+        elif kind == "none":
+            body = P("لا يوجد ملف مرفوع بعد", "note_c")
+        else:
+            body = P("نوع ملف غير مدعوم للمعاينة — راجعه داخل البوت", "note_c")
+        # التاريخ في خلية مستقلة يسار شريط التسمية — دمجه بالنص العربي مع
+        # الشرطات كان يقلبه («2026-08-27-» بدل «27-08-2026»).
+        # ⚠️ وكل (عنوان، تاريخ) في خليتين منفصلتين: التاريخ وحده في خلية يُعرَض
+        # سليماً، أما ملاصقاً لنص عربي فتقلبه bidi مقاطعَ («2026-11-25»).
+        meta = meta or []
+        cap_row = []
+        for k, v in reversed(meta):
+            cap_row += [P(v or "—", "cap_meta"), P(k, "cap_key")]
+        cap_row.append(P(label, "cap"))
+        meta_w = 5.0 * cm * len(meta)
+        widths = []
+        for _ in meta:
+            widths += [2.6 * cm, 2.4 * cm]
+        widths.append(content_width - meta_w)
+        t = Table([cap_row, [body] + [""] * (len(cap_row) - 1)], colWidths=widths)
+        t.setStyle(TableStyle([
+            ("SPAN", (0, 1), (-1, 1)),
+            ("VALIGN", (0, 0), (-1, 0), "MIDDLE"),
+            ("BOX", (0, 0), (-1, -1), 0.6, C["grid"]),
+            ("BACKGROUND", (0, 0), (-1, 0), C["light_bg"]),
+            ("LINEBELOW", (0, 0), (-1, 0), 0.4, C["grid"]),
+            ("ALIGN", (0, 1), (-1, 1), "CENTER"),
+            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 8), ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ]))
+        # ⚠️ قائمة لا KeepTogether: يُغلَّف مرة واحدة في `_section`. تداخل
+        # KeepTogether داخل KeepTogether كان يدفع القسم كله لصفحة جديدة رغم
+        # اتساع المكان (صفحة الشخص الأولى بقيت شبه فارغة — قِيس فعلياً).
+        return [t, Spacer(1, 0.3 * cm)]
 
-    # ── ترتيب ثابت لكل شخص (بطلب المستخدم صراحةً) ────────────────────────────
-    #   الصورة الشخصية (مرة واحدة) ← الجواز ← التأشيرة ← التذاكر ←
-    #   آخر إقامة مرفوعة ← Form C ← بقية الوثائق بالتسلسل.
-    # ثم المرافقون بعد المريض كاملاً (ترتيب `people` نفسه: الجذر أولاً).
+    def _section(title: str, boxes: list) -> list:
+        """عنوان القسم مقروناً بأول وثيقة فيه — لا يبقى عنوان معلَّقاً أسفل
+        صفحة؛ وكل وثيقة بعدها مقرونة بتسميتها (الجدول نفسه قد ينكسر بين
+        صفّ التسمية وصفّ الصورة لولا ذلك)."""
+        head = _section_title(title)
+        if not boxes:
+            return [head, Spacer(1, 0.3 * cm)]
+        if not isinstance(boxes[0], list):          # سطر ملاحظة لا إطار
+            return [KeepTogether([head, Spacer(1, 0.15 * cm), boxes[0]]), Spacer(1, 0.4 * cm)]
+        first = boxes[0]
+        out = [KeepTogether([head, Spacer(1, 0.2 * cm)] + first)]
+        for b in boxes[1:]:
+            out.append(KeepTogether(b) if isinstance(b, list) else b)
+        return out
+
     _ARRIVAL_ORDER = [("passport", "جواز السفر"), ("visa", "التأشيرة"),
                       ("tickets", "التذاكر")]
 
     def _same_bytes(a, b) -> bool:
-        """هل الملفان نفس المحتوى؟ — مقارنة بالمحتوى لا بالتسمية.
-
-        ⚠️ الصورة الشخصية كانت تُطبَع **مرتين**: مرة من `photo_file_id`
-        في رأس الكتلة، ومرة كوثيقة في `res_documents` باسم "صوره شخصية".
-        الاعتماد على التسمية وحده هشّ (تُكتَب يدوياً بصيغ مختلفة)، فتُقارَن
-        البايتات — يُمسَك التكرار مهما سُمّيت الوثيقة.
-        """
-        if not a or not b:
-            return False
-        if len(a) != len(b):
-            return False
-        return a == b
-
-    def _section(header, items: list) -> list:
-        """عنوان القسم مضموماً لأول عنصر فيه — **إلا** حين يكون ذلك
-        العنصر تسميةً مقرونة بصورتها مسبقاً (`KeepTogether` من
-        `_attachment_flowables`). ضمّ عنوان القسم إلى ذلك القرن يُعيد
-        بناء نفس الكتلة الثلاثية (عنوان + تسمية + صورة) التي ثبت أنها
-        تهدر 53% من الصفحة حين لا تتّسع (انظر تعليق `_attachment_
-        flowables`) — فيتدفّق العنوان وحده بدلاً من ذلك، وما تبقّى من
-        `items` (القرن نفسه) يتبعه حرّاً.
-
-        ⚠️ `CondPageBreak(5cm)` جُرِّب سابقاً ولم يكفِ: يحجز ٥سم بينما
-        العنصر التالي قد يكون صورة بارتفاع ١٣سم، فينكسر بعد العنوان
-        ويترك فراغاً كبيراً بذاته — نفس فئة العطب من زاوية أخرى.
-        """
-        if not items:
-            return [header]
-        if isinstance(items[0], KeepTogether):
-            return [header] + items
-        return [KeepTogether([header, items[0]])] + items[1:]
+        """مقارنة بالمحتوى — الصورة الشخصية قد تكون مرفوعة أيضاً كوثيقة."""
+        return bool(a) and bool(b) and len(a) == len(b) and a == b
 
     def _is_photo_label(label: str) -> bool:
         t = (label or "").replace("ة", "ه")
         return "شخصي" in t and "صور" in t
 
+    # ── تجهيز بيانات كل شخص (الصورة/الوثائق) قبل الرسم — يحتاجها الملخّص أيضاً ──
+    prepared = []
     for person in people:
-        block = []
-        block.append(P(f"👤 {person['name']} — {person['role']}", "h2"))
-        block.append(Spacer(1, 0.15 * cm))
-
-        # (1) الصورة الشخصية — مرة واحدة فقط، وفي الأعلى دائماً
-        # ⚠️ قد تكون مرفوعة **كوثيقة** في res_documents بدل حقل الصورة
-        # (`photo_file_id` فارغ). حينها كانت تُعامَل كوثيقة عادية فتظهر
-        # **آخر الملف** — شكوى مباشرة من المستخدم. تُرقّى هنا لموضعها.
-        # ⚠️ الافتراضي True ليبقى أي مستدعٍ لا يمرّر الأعلام كما كان.
         _photo_on = person.get("photo_selected", True)
         _docs_on = person.get("docs_selected", True)
-
         photo_bytes = person.get("photo_bytes")
         _docs_all = list(person.get("documents", []))
-        # 🔴 الترقية كانت تسحب الصورة من الوثائق **متجاوزةً الاختيار**:
-        # من ألغى "الصورة الشخصية" وأبقى "وثائق أخرى" تظهر له الصورة رغم
-        # إلغائها. الترقية الآن مشروطة باختيارها.
+        # الصورة قد تكون مرفوعة كوثيقة بدل حقل الصورة ⇒ تُرقّى (إن اختيرت)
         if _photo_on and photo_bytes is None:
             for _d in _docs_all:
                 if _is_photo_label(_d.get("label", "")) and _d.get("file_bytes"):
                     photo_bytes = _d["file_bytes"]
                     break
-        # 🔴 انحدار سابق: كان الشرط `if img is not None` وحده. فإن كانت
-        # الصورة ملف PDF أو نوعاً لا يُضمَّن، تُتخطّى الكتلة كلها —
-        # **وقد حُذفت الوثيقة أصلاً بفلتر التكرار أدناه** — فتختفي
-        # الصورة نهائياً من الملف بلا أي أثر. والمرافق الذي لا صورة له
-        # كان يُطبَع بصمت، فيبدو كأن الملف "أخفى" صورته.
-        img = _embed_image(photo_bytes, *photo_max) if (_photo_on and photo_bytes) else None
-        if not _photo_on:
-            pass                      # لم تُختَر ⇒ لا قسم إطلاقاً
-        elif img is not None:
-            img.hAlign = "RIGHT"
-            block.append(KeepTogether([P("الصورة الشخصية:", "body_b"), img]))
-        elif photo_bytes:
-            # موجودة لكن غير قابلة للتضمين ⇒ تُعامَل كمرفق (PDF يُدمَج
-            # كصفحات في نهاية الملف، وغير المدعوم يُذكَر صراحةً).
-            block.extend(_section(
-                P("الصورة الشخصية:", "body_b"),
-                _attachment_flowables("الصورة الشخصية", photo_bytes, person["name"]),
-            ))
-        else:
-            # ✅ الغياب يُذكَر صراحةً بدل الصمت
-            block.append(P("الصورة الشخصية:", "body_b"))
-            block.append(P("لا توجد صورة شخصية مرفوعة.", "note"))
-        block.append(Spacer(1, 0.15 * cm))
-
-        block.append(P(f"الحالة الحالية: {person.get('status_text', '')}", "body"))
-        if person.get("expiry_date"):
-            block.append(P(f"تاريخ انتهاء الإقامة الحالية: {person['expiry_date']}", "body"))
-
-        # (2،3،4) وثائق الوصول بالترتيب: جواز ← تأشيرة ← تذاكر
-        arrival_docs = person.get("arrival_docs") or {}
-        if arrival_docs:
-            block.append(Spacer(1, 0.15 * cm))
-            _items = []
-            for key, label in _ARRIVAL_ORDER:
-                if key in arrival_docs:
-                    _items.extend(_attachment_flowables(label, arrival_docs.get(key), person["name"]))
-            block.extend(_section(P("📎 وثائق الوصول:", "body_b"), _items))
-
-        # (5) آخر إقامة مرفوعة — واحدة فقط، الأحدث مصدراً
-        residence_doc = person.get("residence_doc")
-        if residence_doc is not None:
-            block.append(Spacer(1, 0.15 * cm))
-            if residence_doc.get("source"):
-                _date = residence_doc.get("date") or "—"
-                _items = [P(f"المصدر: {residence_doc['source']}  —  التاريخ: {_date}", "body")]
-                _items.extend(_attachment_flowables(
-                    "صورة الإقامة", residence_doc.get("file_bytes"), person["name"]))
-            else:
-                _items = [P("لا توجد إقامة مرفوعة.", "note")]
-            block.extend(_section(P("🪪 صورة الإقامة (الأحدث):", "body_b"), _items))
-
-        # (5-ب) 🗂 الإصدارات السابقة — عند طلبها فقط.
-        # ⚠️ يُفرَّق بين «لم تُطلَب» و«طُلِبت ولا يوجد»: الأولى تُحذَف كلياً،
-        # والثانية تُعرَض بسطر صريح — وإلا ظنّ القارئ أن الأرشيف فارغ بينما
-        # هو لم يطلبه أصلاً. (نفس قاعدة الصورة الشخصية والوثائق.)
-        if person.get("prevres_selected"):
-            _prev = person.get("prev_issuances") or []
-            block.append(Spacer(1, 0.15 * cm))
-            if not _prev:
-                _items = [P("لا توجد إصدارات سابقة محفوظة.", "note")]
-            else:
-                _items = []
-                for _i, _iss in enumerate(_prev, start=1):
-                    _d = _iss.get("date") or "—"
-                    _e = _iss.get("expiry") or "—"
-                    _items.append(P(f"{_i}. تاريخ الإصدار: {_d}  —  ينتهي: {_e}", "body"))
-                    _items.extend(_attachment_flowables(
-                        f"إقامة سابقة {_i}", _iss.get("file_bytes"), person["name"]))
-            block.extend(_section(
-                P(f"🗂 الإصدارات السابقة ({len(_prev)}):", "body_b"), _items))
-
-        # (6،7) Form C أولاً ثم بقية الوثائق — مع إسقاط تكرار الصورة الشخصية
-        docs = _docs_all
-        kept = []
-        for d in docs:
-            if photo_bytes is not None and (
-                _same_bytes(d.get("file_bytes"), photo_bytes)
-                or _is_photo_label(d.get("label", ""))
-            ):
-                continue        # نفس الصورة الشخصية المعروضة أعلاه
-            kept.append(d)
-        # الترتيب: Form C ثم البقية بترتيب إضافتها (مستقرّ)
+        kept = [d for d in _docs_all
+                if not (photo_bytes is not None and (
+                    _same_bytes(d.get("file_bytes"), photo_bytes)
+                    or _is_photo_label(d.get("label", ""))))]
+        # Form C أولاً ثم البقية بترتيب إضافتها
         kept.sort(key=lambda d: 0 if (d.get("doc_type") == "form_c"
-                                      or "form c" in (d.get("label", "") or "").lower())
-                  else 1)
+                                      or "form c" in (d.get("label", "") or "").lower()) else 1)
+        prepared.append((person, _photo_on, _docs_on, photo_bytes, kept))
 
-        if not _docs_on:
-            story.extend(block)
-            story.append(Spacer(1, 0.5 * cm))
-            continue                  # لم تُختَر أي فئة وثائق ⇒ لا قسم
-
-        block.append(Spacer(1, 0.15 * cm))
-        if not kept:
-            _items = [P("لا توجد وثائق مضافة.", "note")]
-        else:
-            _items = []
-            for d in kept:
-                _items.extend(_attachment_flowables(
-                    d["label"], d.get("file_bytes"), person["name"]))
-        block.extend(_section(P(f"📄 الوثائق ({len(kept)}):", "body_b"), _items))
-
-        story.extend(block)
-        story.append(Spacer(1, 0.5 * cm))
-
-    # ── جدول ملخّص ────────────────────────────────────────────────────────────
-    summary_title = P("📊 ملخّص الحالة", "h2")
-
+    # ── جدول الملخّص (الصفحة الأولى) ──────────────────────────────────────────
     REVERSED_LABELS = ["عدد الوثائق", "آخر إصدار", "حالة الإقامة", "الصفة", "الشخص"]
-    col_pct = {"عدد الوثائق": 0.15, "آخر إصدار": 0.2, "حالة الإقامة": 0.25, "الصفة": 0.15, "الشخص": 0.25}
-    header_row = [P(lbl, "th") for lbl in REVERSED_LABELS]
+    col_pct = {"عدد الوثائق": 0.13, "آخر إصدار": 0.17, "حالة الإقامة": 0.27, "الصفة": 0.13, "الشخص": 0.30}
     col_widths = [content_width * col_pct[lbl] for lbl in REVERSED_LABELS]
-
-    table_data = [header_row]
-    for person in people:
+    table_data = [[P(lbl, "th_w") for lbl in REVERSED_LABELS]]
+    for person, _p_on, _docs_on, _pb, kept in prepared:
         _rdoc = person.get("residence_doc")
         last_issue = (_rdoc.get("date") if _rdoc and _rdoc.get("source") else None) or "—"
-        # ⚠️ "0" تعني "لا وثائق لهذا الشخص" — وهي **كذب** إن كان المستخدم
-        # لم يختر فئة الوثائق للطباعة أصلاً. تُعرَض "—" حينها: لم تُطلَب،
-        # لا أنها غير موجودة.
-        _docs_n = (str(len(person.get("documents", [])))
-                   if person.get("docs_selected", True) else "—")
+        # «0» كذب إن لم تُطلَب فئة الوثائق أصلاً ⇒ «—»
+        _docs_n = str(len(person.get("documents", []))) if _docs_on else "—"
         table_data.append([
-            P(_docs_n, "td_c"),
-            P(last_issue, "td_c"),
-            P(person.get("status_text", ""), "td_c"),
+            P(_docs_n, "td_c"), P(last_issue, "td_c"),
+            P_wrap(_clean_status(person.get("status_text", "")), "td_c", col_widths[2]),
             P(person["role"], "td_c"),
-            P_wrap(person["name"], "td_c", col_widths[-1]),
+            P_wrap(person["name"], "td_c", col_widths[4]),
         ])
-
     t = Table(table_data, colWidths=col_widths, hAlign="CENTER", repeatRows=1)
     t.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), C["light_bg"]),
-        ("BACKGROUND", (0, 1), (-1, -1), C["white"]),
+        ("BACKGROUND", (0, 0), (-1, 0), C["primary"]),
+        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [C["white"], C["zebra"]]),
         ("GRID", (0, 0), (-1, -1), 0.4, C["grid"]),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ("RIGHTPADDING", (0, 0), (-1, -1), 5), ("LEFTPADDING", (0, 0), (-1, -1), 5),
     ]))
-    # ⚠️ العنوان والجدول يُقرَنان معاً (لا الجدول وحده): بلا هذا القرن،
-    # عنوان "ملخّص الحالة" قد يرتسم وحده في نهاية صفحة والجدول كلّه
-    # يُؤجَّل لصفحة جديدة — عنوان معلَّق بلا جدوله (رُصِد فعلياً أثناء
-    # اختبار هذا الإصلاح). وبلا KeepTogether على الجدول نفسه، ينكسر
-    # بصفوفه حين لا يتّسع كاملاً فقد يُترَك صفّ واحد وحيداً في صفحة شبه
-    # فارغة (رُصِد فعلياً أيضاً: صفّ مرافق واحد انفرد بصفحة). لعائلة
-    # عادية (مريض ومرافقوه، أفراد قليلون) هذه الكتلة صغيرة دائماً فربطها
-    # مأمون. عائلة كبيرة جداً تحتاج انكساراً حقيقياً عبر صفحات متعددة —
-    # فالربط يُقصَر عليها دون الكبيرة (٢٥ فأقل، سخيّ لواقع هذا البوت)
-    # بدل فرضه دائماً وربما إفشال عرض جدول ضخم لا يتّسع في أي صفحة
-    # فارغة أصلاً.
-    summary_block = [summary_title, Spacer(1, 0.2 * cm), t]
-    if len(people) <= 25:
-        story.append(KeepTogether(summary_block))
-    else:
-        story.extend(summary_block)
+    story.append(_section_title("ملخّص الحالة"))
+    story.append(Spacer(1, 0.25 * cm))
+    story.append(t)
+
+    # ── ملف كل شخص: يبدأ بصفحة جديدة ─────────────────────────────────────────
+    for idx, (person, _photo_on, _docs_on, photo_bytes, kept) in enumerate(prepared, start=1):
+        story.append(PageBreak())
+        story.append(_bar(f"{idx}. {person['name']} — {person['role']}", "bar"))
+        story.append(Spacer(1, 0.35 * cm))
+
+        # (1) بطاقة: الصورة الشخصية يميناً + جدول البيانات يساراً
+        _rdoc = person.get("residence_doc")
+        last_issue = (_rdoc.get("date") if _rdoc and _rdoc.get("source") else None) or "—"
+        rows = [("الصفة", person["role"]),
+                ("الحالة الحالية", _clean_status(person.get("status_text", "")))]
+        if person.get("expiry_date"):
+            rows.append(("انتهاء الإقامة الحالية", person["expiry_date"]))
+        rows.append(("آخر إصدار", last_issue))
+        if _docs_on:
+            rows.append(("عدد الوثائق", str(len(kept))))
+
+        photo_w = 4.8 * cm
+        img = (_embed_image(photo_bytes, *photo_max)
+               if (_photo_on and _classify_attachment(photo_bytes) == "image") else None)
+        if not _photo_on:
+            info = _kv_table(rows, content_width)
+            story.append(info)
+        else:
+            if img is not None:
+                img.hAlign = "CENTER"
+                photo_cell = [img, Spacer(1, 0.1 * cm), P("الصورة الشخصية", "note_c")]
+            elif photo_bytes:
+                # موجودة لكن ليست صورة قابلة للتضمين (PDF مثلاً) ⇒ تُرفق آخر الملف
+                if _classify_attachment(photo_bytes) == "pdf":
+                    pdf_attachments.append((f"{person['name']} — الصورة الشخصية", photo_bytes))
+                photo_cell = P("الصورة الشخصية مرفقة كملف", "note_c")
+            else:
+                photo_cell = P("لا توجد صورة شخصية", "note_c")
+            info = _kv_table(rows, content_width - photo_w - 0.3 * cm)
+            card = Table([[info, photo_cell]],
+                         colWidths=[content_width - photo_w, photo_w])
+            card.setStyle(TableStyle([
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ALIGN", (1, 0), (1, 0), "CENTER"),
+                ("BOX", (1, 0), (1, 0), 0.6, C["grid"]),
+                ("LEFTPADDING", (0, 0), (0, 0), 0), ("RIGHTPADDING", (0, 0), (0, 0), 0),
+                ("TOPPADDING", (1, 0), (1, 0), 4), ("BOTTOMPADDING", (1, 0), (1, 0), 4),
+            ]))
+            story.append(card)
+        story.append(Spacer(1, 0.5 * cm))
+
+        # (2) وثائق الوصول: جواز ← تأشيرة ← تذاكر
+        arrival_docs = person.get("arrival_docs") or {}
+        if arrival_docs:
+            boxes = [_doc_box(label, arrival_docs.get(key), person["name"])
+                     for key, label in _ARRIVAL_ORDER if key in arrival_docs]
+            story.extend(_section("وثائق الوصول", boxes))
+
+        # (3) آخر إقامة مرفوعة
+        residence_doc = person.get("residence_doc")
+        if residence_doc is not None:
+            if residence_doc.get("source"):
+                _date = residence_doc.get("date") or "—"
+                boxes = [_doc_box(f"صورة الإقامة ({residence_doc['source']})",
+                                  residence_doc.get("file_bytes"), person["name"],
+                                  meta=[("تاريخ الإصدار:", _date)])]
+            else:
+                boxes = [_doc_box("صورة الإقامة", None, person["name"])]
+            story.extend(_section("الإقامة (الأحدث)", boxes))
+
+        # (3-ب) الإصدارات السابقة — عند طلبها فقط («طُلِبت ولا يوجد» تُذكَر صراحةً)
+        if person.get("prevres_selected"):
+            _prev = person.get("prev_issuances") or []
+            if not _prev:
+                story.extend(_section("الإصدارات السابقة", [P("لا توجد إصدارات سابقة محفوظة.", "note")]))
+            else:
+                boxes = [_doc_box(f"إقامة سابقة {_i}", _iss.get("file_bytes"), person["name"],
+                                  meta=[("صدرت:", _iss.get("date")), ("تنتهي:", _iss.get("expiry"))])
+                         for _i, _iss in enumerate(_prev, start=1)]
+                story.extend(_section(f"الإصدارات السابقة ({len(_prev)})", boxes))
+
+        # (4) Form C ثم بقية الوثائق
+        if _docs_on:
+            if not kept:
+                story.extend(_section("الوثائق (0)", [P("لا توجد وثائق مضافة.", "note")]))
+            else:
+                boxes = [_doc_box(d["label"], d.get("file_bytes"), person["name"]) for d in kept]
+                story.extend(_section(f"الوثائق ({len(kept)})", boxes))
+
 
     doc.build(story, onFirstPage=_on_page, onLaterPages=_on_page)
     buf.seek(0)
