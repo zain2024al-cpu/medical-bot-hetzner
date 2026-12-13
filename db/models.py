@@ -1185,6 +1185,50 @@ def desc(field):
     return sa_desc(field)
 
 
+# ================================================
+# 🗓️ حضور المترجمين اليومي (طوارئ / إجازة) — «عمل» يُستنتج من التقارير
+# و«غياب» يُحسب: يوم عمل بلا تقرير ولا طوارئ ولا إجازة معتمدة.
+# ================================================
+class TranslatorAttendanceLink(Base):
+    """ربط حساب تيليجرام باسم المترجم كما يظهر في التقارير والتقييم."""
+    __tablename__ = "translator_attendance_links"
+
+    tg_user_id = Column(Integer, primary_key=True)
+    translator_name = Column(String(255), nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class TranslatorDayStatus(Base):
+    """حالة يوم لمترجم: emergency (طوارئ فقط) أو leave (إجازة معتمدة)."""
+    __tablename__ = "translator_day_status"
+    __table_args__ = (UniqueConstraint("tg_user_id", "day", name="uq_translator_day"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    tg_user_id = Column(Integer, nullable=False, index=True)
+    translator_name = Column(String(255), nullable=True, index=True)
+    day = Column(Date, nullable=False, index=True)
+    kind = Column(String(20), nullable=False)            # emergency | leave
+    leave_request_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class TranslatorLeaveRequest(Base):
+    """طلب إجازة يرفعه المترجم ويعتمده/يرفضه الأدمن."""
+    __tablename__ = "translator_leave_requests"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    tg_user_id = Column(Integer, nullable=False, index=True)
+    translator_name = Column(String(255), nullable=True)
+    start_day = Column(Date, nullable=False)
+    end_day = Column(Date, nullable=False)
+    reason = Column(Text, nullable=True)
+    status = Column(String(20), default="pending", index=True)   # pending|approved|rejected|cancelled
+    decided_by = Column(Integer, nullable=True)
+    decided_by_name = Column(String(255), nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # Alias for backward compatibility
 Translator = User
 

@@ -1,0 +1,215 @@
+"""🗓️ حضور المترجمين — جانب الأدمن.
+
+• إشعار فوري لكل أدمن عند طلب إجازة جديد + أزرار ✅ اعتماد / ❌ رفض.
+• لوحة يومية (من قائمة «📊 التقييم»): حالة كل مترجم ليوم، مع التنقل بين الأيام.
+• الطلبات المعلّقة، والإجازات الجارية/القادمة مع إمكانية إلغاء المعتمدة.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from datetime import timedelta
+
+from telegram import InlineKeyboardButton as B, InlineKeyboardMarkup as KB, Update
+from telegram.ext import CallbackQueryHandler, ContextTypes
+
+from bot.handlers.admin.decorators import require_admin
+from services import translator_attendance as ta
+
+logger = logging.getLogger(__name__)
+
+_PFX = "attadm"
+
+
+def _md(s: str) -> str:
+    return re.sub(r"([_*`\[])", r"\\\1", s or "")
+
+
+def _req_text(r: dict, head: str = "🌴 *طلب إجازة جديد*") -> str:
+    return (f"{head} #{r['id']}\n\n"
+            f"👤 المترجم: {_md(r['name'] or str(r['tg_user_id']))}\n"
+            f"📅 من: {ta.day_label(r['start'])}\n"
+            f"📅 إلى: {ta.day_label(r['end'])}\n"
+            f"🔢 المدة: {r['days']} يوم\n"
+            f"📝 السبب: {_md(r['reason'])}")
+
+
+def _decision_kb(req_id: int) -> KB:
+    return KB([[B("✅ اعتماد", callback_data=f"{_PFX}:ok:{req_id}"),
+                B("❌ رفض", callback_data=f"{_PFX}:no:{req_id}")]])
+
+
+async def notify_admins_new_request(bot, req_id: int) -> int:
+    """يرسل الطلب لكل الأدمن. يعيد عدد من وصلهم."""
+    from config.settings import ADMIN_IDS
+    r = ta.get_request(req_id)
+    if not r:
+        return 0
+    sent = 0
+    for admin_id in ADMIN_IDS or []:
+        try:
+            await bot.send_message(admin_id, _req_text(r), reply_markup=_decision_kb(req_id),
+                                   parse_mode="Markdown")
+            sent += 1
+        except Exception as exc:
+            logger.warning(f"[attendance] notify admin {admin_id} failed: {exc}")
+    return sent
+
+
+# ── اللوحة اليومية ─────────────────────────────────────────────────────────────
+
+def _board(offset: int) -> tuple[str, KB]:
+    day = ta.today_ist() - timedelta(days=offset)
+    board = ta.daily_board(day)
+    groups: dict[str, list] = {}
+    for b in board:
+        groups.setdefault(b["kind"], []).append(b)
+    lines = [f"🗓️ *حضور المترجمين* — {ta.day_label(day)}\n"]
+    counts = "  •  ".join(f"{ta.KIND_ICON[k]} {len(groups.get(k, []))}"
+                          for k in ("work", "emergency", "leave", "absent" if offset else "none")
+                          if groups.get(k))
+    if counts:
+        lines.append(counts + "\n")
+    titles = {"work": "✅ عمل (أنزلوا تقارير)", "emergency": "🚑 طوارئ فقط", "leave": "🌴 إجازة معتمدة",
+              "none": "⏳ لم يُسجَّل شيء بعد", "absent": "❌ غياب", "off": "💤 عطلة أسبوعية"}
+    for k in ("work", "emergency", "leave", "none", "absent", "off"):
+        items = groups.get(k)
+        if not items:
+            continue
+        lines.append(f"*{titles[k]}* ({len(items)})")
+        for b in items:
+            extra = f" — {b['reports']} تقرير" if k == "work" else ""
+            lines.append(f"  • {_md(b['name'])}{extra}")
+        lines.append("")
+    if not board:
+        lines.append("لا يوجد مترجمون معتمدون.")
+    n_pend = len(ta.pending_requests())
+    nav = [B("◀️ اليوم السابق", callback_data=f"{_PFX}:board:{offset + 1}")]
+    if offset > 0:
+        nav.append(B("اليوم التالي ▶️", callback_data=f"{_PFX}:board:{offset - 1}"))
+    rows = [nav,
+            [B(f"🌴 طلبات الإجازة المعلّقة ({n_pend})", callback_data=f"{_PFX}:pend")],
+            [B("📆 الإجازات الجارية والقادمة", callback_data=f"{_PFX}:active")],
+            [B("🔄 تحديث", callback_data=f"{_PFX}:board:{offset}"), B("❌ إغلاق", callback_data=f"{_PFX}:close")]]
+    text = "\n".join(lines)
+    if len(text) > 3900:
+        text = text[:3900] + "\n…"
+    return text, KB(rows)
+
+
+def _active_approved() -> list[dict]:
+    from db.models import TranslatorLeaveRequest
+    from db.session import SessionLocal
+    today = ta.today_ist()
+    with SessionLocal() as s:
+        rows = (s.query(TranslatorLeaveRequest)
+                .filter(TranslatorLeaveRequest.status == "approved", TranslatorLeaveRequest.end_day >= today)
+                .order_by(TranslatorLeaveRequest.start_day).limit(20).all())
+        return [ta._req_dict(r) for r in rows]
+
+
+async def _edit(q, text: str, kb: KB | None) -> None:
+    try:
+        await q.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+    except Exception:
+        logger.debug("attadm: edit failed", exc_info=True)
+
+
+@require_admin
+async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    q = update.callback_query
+    parts = (q.data or "").split(":")
+    action = parts[1] if len(parts) > 1 else ""
+    arg = parts[2] if len(parts) > 2 else ""
+    admin = update.effective_user
+    admin_name = admin.full_name or str(admin.id)
+
+    if action in ("ok", "no", "okp", "nop"):
+        approve = action in ("ok", "okp")
+        r = ta.decide_request(int(arg), approve, admin.id, admin_name)
+        if r is None:
+            cur = ta.get_request(int(arg))
+            await q.answer(f"ℹ️ تم البتّ فيه سابقاً: {ta.STATUS_LABEL.get(cur['status'], '') if cur else ''}"
+                           f"{' — ' + cur['decided_by_name'] if cur and cur.get('decided_by_name') else ''}",
+                           show_alert=True)
+            if action in ("okp", "nop"):
+                await _pending(q)
+            return
+        await q.answer("✅ تم الاعتماد" if approve else "❌ تم الرفض")
+        verdict = "✅ *اعتُمدت*" if approve else "❌ *رُفضت*"
+        if action in ("okp", "nop"):
+            await _pending(q)
+        else:
+            await _edit(q, _req_text(r, head="🌴 طلب إجازة") + f"\n\n{verdict} بواسطة {_md(admin_name)}", None)
+        try:
+            await context.bot.send_message(
+                r["tg_user_id"],
+                f"🌴 *طلب الإجازة #{r['id']}* {verdict}\n\n"
+                f"📅 {ta.day_label(r['start'])} ← {ta.day_label(r['end'])} ({r['days']} يوم)"
+                + ("\n\n✅ هذه الأيام تُحسب إجازة لا غياباً." if approve else
+                   "\n\nللاستفسار تواصل مع الإدارة."),
+                parse_mode="Markdown")
+        except Exception as exc:
+            logger.warning(f"[attendance] notify translator {r['tg_user_id']} failed: {exc}")
+        return
+
+    try:
+        await q.answer()
+    except Exception:
+        logger.debug("attadm: answer failed", exc_info=True)
+
+    if action == "board":
+        text, kb = _board(int(arg or 0))
+        await _edit(q, text, kb)
+    elif action == "pend":
+        await _pending(q)
+    elif action == "active":
+        reqs = _active_approved()
+        lines = ["📆 *الإجازات الجارية والقادمة*\n"]
+        lines += [f"#{r['id']} • {_md(r['name'] or '')} — {r['start'].strftime('%d-%m')} ← "
+                  f"{r['end'].strftime('%d-%m')} ({r['days']} يوم)" for r in reqs] or ["لا توجد."]
+        rows = [[B(f"🗑️ إلغاء إجازة #{r['id']}", callback_data=f"{_PFX}:rv:{r['id']}")] for r in reqs]
+        rows.append([B("🔙 رجوع", callback_data=f"{_PFX}:board:0")])
+        await _edit(q, "\n".join(lines), KB(rows))
+    elif action == "rv":
+        r = ta.get_request(int(arg))
+        await _edit(q, _req_text(r, head="🗑️ *إلغاء إجازة معتمدة*") +
+                    "\n\nأيامها التي لم يُنزل فيها تقارير ستُحسب غياباً. متأكد؟",
+                    KB([[B("✅ نعم، ألغِها", callback_data=f"{_PFX}:rvok:{arg}"),
+                         B("🔙 رجوع", callback_data=f"{_PFX}:active")]]))
+    elif action == "rvok":
+        ok = ta.revoke_approved(int(arg), admin.id, admin_name)
+        r = ta.get_request(int(arg))
+        if ok and r:
+            try:
+                await context.bot.send_message(
+                    r["tg_user_id"], f"↩️ أُلغيت إجازتك المعتمدة #{r['id']} "
+                                     f"({r['start'].strftime('%d-%m')} ← {r['end'].strftime('%d-%m')}) من الإدارة.")
+            except Exception:
+                logger.debug("attadm: notify revoke failed", exc_info=True)
+        text, kb = _board(0)
+        await _edit(q, text, kb)
+    elif action == "close":
+        await _edit(q, "✅ تم الإغلاق.", None)
+
+
+async def _pending(q) -> None:
+    reqs = ta.pending_requests()
+    if not reqs:
+        await _edit(q, "🌴 *طلبات الإجازة المعلّقة*\n\n✅ لا توجد طلبات معلّقة.",
+                    KB([[B("🔙 رجوع", callback_data=f"{_PFX}:board:0")]]))
+        return
+    lines = ["🌴 *طلبات الإجازة المعلّقة*\n"]
+    rows = []
+    for r in reqs[:10]:
+        lines.append(f"*#{r['id']}* {_md(r['name'] or '')}\n"
+                     f"   📅 {r['start'].strftime('%d-%m')} ← {r['end'].strftime('%d-%m')} ({r['days']} يوم)\n"
+                     f"   📝 {_md(r['reason'][:150])}\n")
+        rows.append([B(f"✅ اعتماد #{r['id']}", callback_data=f"{_PFX}:okp:{r['id']}"),
+                     B(f"❌ رفض #{r['id']}", callback_data=f"{_PFX}:nop:{r['id']}")])
+    rows.append([B("🔙 رجوع", callback_data=f"{_PFX}:board:0")])
+    await _edit(q, "\n".join(lines), KB(rows))
+
+
+def register(app) -> None:
+    app.add_handler(CallbackQueryHandler(on_callback, pattern=rf"^{_PFX}:"), group=-4)

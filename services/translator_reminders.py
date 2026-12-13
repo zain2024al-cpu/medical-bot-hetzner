@@ -19,6 +19,25 @@ REMINDER_TIME_2 = time(16, 0)  # 4:00 PM
 REMINDER_TIME_3 = time(18, 0)  # 6:00 PM
 REPORT_DEADLINE = time(20, 0)  # 8:00 PM
 
+
+def _needs_report_today(translator) -> bool:
+    """هل يُعتبر المترجم «متأخراً» اليوم؟
+    ⚠️ كان الفحص `Report.translator_id == translator.id` (معرّف صف users لا
+    معرّف المترجم في التقارير) و`report_date == today` (DateTime مقابل date ⇒
+    لا يتطابق أبداً في SQLite) ⇒ الجميع «متأخرون» دائماً حتى من أنزل تقاريره.
+    الآن عبر مصدر الحضور الموحّد: من أنزل تقريراً، أو سجّل «طوارئ»، أو في
+    إجازة معتمدة، أو يومه عطلة أسبوعية ⇒ لا تنبيه. والأدمن/غير المعتمد مستثنى."""
+    from bot.shared_auth import is_admin
+    from services import translator_attendance as ta
+    uid = getattr(translator, "tg_user_id", None)
+    if not uid or is_admin(uid) or getattr(translator, "is_approved", True) is False:
+        return False
+    try:
+        return ta.day_status(uid, ta.today_ist()) == "none"
+    except Exception:
+        logger.debug("تم تجاهل استثناء في _needs_report_today", exc_info=True)
+        return False
+
 async def check_and_send_reminders(bot):
     """
     فحص المترجمين وإرسال تنبيهات لمن لم ينزل تقاريره
@@ -37,10 +56,7 @@ async def check_and_send_reminders(bot):
             
             for translator in translators:
                 # فحص إذا أنزل تقرير اليوم
-                today_reports = db.query(Report).filter(
-                    Report.translator_id == translator.id,
-                    Report.report_date == today
-                ).count()
+                today_reports = 0 if _needs_report_today(translator) else 1
                 
                 # فحص سجل التتبع
                 tracking = db.query(DailyReportTracking).filter_by(
@@ -161,10 +177,7 @@ async def send_late_warning_to_admin(bot, admin_ids: List[int]):
             translators = db.query(Translator).filter_by(is_active=True).all()
             
             for translator in translators:
-                today_reports = db.query(Report).filter(
-                    Report.translator_id == translator.id,
-                    Report.report_date == today
-                ).count()
+                today_reports = 0 if _needs_report_today(translator) else 1
                 
                 if today_reports == 0:
                     late_translators.append(translator.full_name)
@@ -226,10 +239,7 @@ def get_translator_status() -> dict:
             }
             
             for translator in translators:
-                reports_count = db.query(Report).filter(
-                    Report.translator_id == translator.id,
-                    Report.report_date == today
-                ).count()
+                reports_count = 0 if _needs_report_today(translator) else 1
                 
                 if reports_count > 0:
                     stats['submitted'] += 1

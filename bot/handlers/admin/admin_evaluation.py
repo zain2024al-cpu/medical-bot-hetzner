@@ -173,6 +173,45 @@ def _compute_rating(stats_results):
     return results
 
 
+def _attach_attendance(results, start, end):
+    """🗓️ يضيف لكل مترجم: أيام الطوارئ والإجازة والغياب من نظام «حضوري».
+    المطابقة بالاسم الموحَّد (نفس اسم المترجم في التقارير). لا يُسقط التقييم
+    أبداً — عند أي خطأ تبقى القيم صفرية مع has_attendance=False."""
+    from datetime import date as _date
+    from services import translator_attendance as ta
+    for it in results:
+        it.setdefault("emergency_days", 0)
+        it.setdefault("leave_days", 0)
+        it.setdefault("absent_days", 0)
+        it["has_attendance"] = False
+    if not results or not start or not end:
+        return results
+    try:
+        if isinstance(start, datetime):
+            start = start.date()
+        if isinstance(end, datetime):
+            end = end.date()
+        summ = ta.summarize(start, end, [it.get("translator_name") or "" for it in results])
+        for it in results:
+            a = summ.get(ta.normalize_name(it.get("translator_name") or ""))
+            if a:
+                it["emergency_days"], it["leave_days"], it["absent_days"] = a["emergency"], a["leave"], a["absent"]
+                it["has_attendance"] = True
+    except Exception:
+        logger.warning("تعذّر إرفاق بيانات الحضور بالتقييم", exc_info=True)
+    return results
+
+
+def _period_bounds(year, month):
+    """حدود الفترة (شاملة) لشهر أو سنة كاملة."""
+    from calendar import monthrange
+    y = int(year)
+    if month in ("all", 0, None):
+        return date(y, 1, 1), date(y, 12, 31)
+    m = int(month)
+    return date(y, m, 1), date(y, m, monthrange(y, m)[1])
+
+
 # ════════════════════════════════════════
 # توليد ملف PDF (reportlab على Windows)
 # ════════════════════════════════════════
@@ -665,6 +704,44 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
                            leading=12, alignment=TA_CENTER, textColor=MUTED)))
 
         # ══════════════════════════════════════════════════════════════════
+        # 🗓️ جدول الحضور: عمل / طوارئ / إجازة / غياب لكل مترجم
+        # ══════════════════════════════════════════════════════════════════
+        story.append(Spacer(1, 13))
+        story.append(Paragraph(r("الحضور: أيام العمل والطوارئ والإجازات والغياب"), section_style))
+        story.append(Spacer(1, 6))
+        att_rows = [[r("غياب"), r("إجازة"), r("طوارئ فقط"), r("أيام العمل"), r("المترجم"), r("#")]]
+        for idx, it in enumerate(ranked, 1):
+            att_rows.append([str(_i(it, "absent_days")), str(_i(it, "leave_days")),
+                             str(_i(it, "emergency_days")), str(_i(it, "work_days")),
+                             r(str(it.get("translator_name", "—"))), str(idx)])
+        att_tbl = Table(att_rows, colWidths=[70, 70, 80, 80, 175, 40], repeatRows=1)
+        att_style = [
+            ("BACKGROUND", (0, 0), (-1, 0), MAIN),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, -1), font_name),
+            ("FONTSIZE", (0, 0), (-1, 0), 9.5),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("GRID", (0, 0), (-1, -1), 0.4, GRID),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]
+        for rr in range(1, len(att_rows)):
+            if rr % 2 == 0:
+                att_style.append(("BACKGROUND", (0, rr), (-1, rr), colors.HexColor("#FAFBFD")))
+            if _i(ranked[rr - 1], "absent_days"):
+                att_style.append(("TEXTCOLOR", (0, rr), (0, rr), RED))
+        att_tbl.setStyle(TableStyle(att_style))
+        story.append(att_tbl)
+        story.append(Spacer(1, 5))
+        story.append(Paragraph(
+            r("العمل من التقارير تلقائياً • الطوارئ يسجّلها المترجم • الإجازة باعتماد الأدمن • "
+              "الغياب: يوم عمل بلا أيٍّ منها (العطلة الأسبوعية لا تُحسب)."),
+            ParagraphStyle("att_note", parent=styles["Normal"], fontName=font_name, fontSize=8.5,
+                           leading=12, alignment=TA_CENTER, textColor=MUTED)))
+
+        # ══════════════════════════════════════════════════════════════════
         # أبرز المؤشرات — تتدفق طبيعياً بعد الجدول (بلا فراغات غير مبررة)
         # ══════════════════════════════════════════════════════════════════
         story.append(Spacer(1, 13))
@@ -806,6 +883,28 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
             ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
         ]))
         story.append(_perf)
+        story.append(Spacer(1, 6))
+        # 🗓️ الحضور: عمل / طوارئ / إجازة / غياب (من «حضوري»)
+        _att = Table([[r("غياب"), r("إجازة"), r("طوارئ فقط"), r("أيام العمل")],
+                      [str(item.get("absent_days", 0)), str(item.get("leave_days", 0)),
+                       str(item.get("emergency_days", 0)), str(item.get("work_days", 0))]],
+                     colWidths=[132, 132, 132, 134])
+        _att.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#ECEFF1")),
+            ("FONTNAME", (0, 0), (-1, -1), font_name),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("FONTSIZE", (0, 1), (-1, 1), 12),
+            ("TEXTCOLOR", (0, 1), (0, 1), RED if item.get("absent_days", 0) else INK),
+            ("TEXTCOLOR", (1, 1), (1, 1), colors.HexColor("#2E7D32")),
+            ("TEXTCOLOR", (2, 1), (2, 1), colors.HexColor("#E65100")),
+            ("TEXTCOLOR", (3, 1), (3, 1), MAIN),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("GRID", (0, 0), (-1, -1), 0.4, GRID),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(_att)
         story.append(Spacer(1, 6))
 
         cards = Table(
@@ -1323,7 +1422,7 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
         top=Side(style='thin', color='CCCCCC'),
         bottom=Side(style='thin', color='CCCCCC'),
     )
-    ws.merge_cells('A1:I1')
+    ws.merge_cells('A1:M1')
     main_title = (
         f"تقرير تقييم مترجم فردي - {target_name} - {period_label}"
         if target_name else f"تقرير تقييم أداء المترجمين - {period_label}"
@@ -1332,12 +1431,12 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
     ws['A1'].font = title_font
     ws['A1'].alignment = center_align
 
-    ws.merge_cells('A2:I2')
+    ws.merge_cells('A2:M2')
     ws['A2'] = f"تاريخ الإصدار: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
     ws['A2'].font = Font(name='Arial', size=10, color='777777')
     ws['A2'].alignment = center_align
 
-    headers = ['الترتيب', 'المترجم', 'إجمالي التقارير', 'قبل 8 مساءً', 'بعد 8 مساءً', 'أيام العمل', '✅ تم رفعها', '🟡 لم تجهز بعد', '❌ لا يوجد تقرير', '📌 ملفات معلّقة']
+    headers = ['الترتيب', 'المترجم', 'إجمالي التقارير', 'قبل 8 مساءً', 'بعد 8 مساءً', 'أيام العمل', '✅ تم رفعها', '🟡 لم تجهز بعد', '❌ لا يوجد تقرير', '📌 ملفات معلّقة', '🚑 طوارئ فقط', '🌴 إجازة', '❌ غياب']
 
     row = 4
     for col, header in enumerate(headers, 1):
@@ -1366,6 +1465,9 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
             item.get('paper_pending', 0),
             item.get('paper_no', 0),
             item.get('pending_files', 0),
+            item.get('emergency_days', 0),
+            item.get('leave_days', 0),
+            item.get('absent_days', 0),
         ]
 
         for col, val in enumerate(values, 1):
@@ -1374,7 +1476,7 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
             cell.alignment = center_align if col != 2 else right_align
             cell.border = thin_border
 
-    col_widths = [8, 28, 15, 14, 14, 12, 16, 16, 16]
+    col_widths = [8, 28, 15, 14, 14, 12, 16, 16, 16, 16, 14, 12, 12]
     for i, w in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
 
@@ -1504,6 +1606,7 @@ def _eval_intro_text() -> str:
         "├ 🌇 قبل 8 مساءً\n"
         "├ 🌙 بعد 8 مساءً\n"
         "├ 📅 عدد أيام العمل\n"
+        "├ 🗓️ أيام الطوارئ والإجازات والغياب\n"
         "├ ✅ تقارير تم رفعها\n"
         "├ 🟡 تقارير لم تجهز بعد\n"
         "├ ❌ حالات لا يوجد لها تقرير\n"
@@ -2128,6 +2231,12 @@ async def handle_format(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             # إضافة التقييم فوق الإحصائيات
             results = _compute_rating(raw_stats)
+            # 🗓️ أيام الطوارئ/الإجازة/الغياب من «حضوري»
+            if (period_type in ("day", "custom")) and start_date and end_date:
+                _att_s, _att_e = start_date, end_date
+            else:
+                _att_s, _att_e = _period_bounds(year, month)
+            _attach_attendance(results, _att_s, _att_e)
 
             # حفظ في قاعدة البيانات (فقط للشهور الكاملة أو السنة الكاملة، ولتقييم الكل فقط)
             if period_type not in ("day", "custom") and not (target_tname or target_tid):
