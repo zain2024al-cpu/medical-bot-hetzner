@@ -254,7 +254,7 @@ def test_home_is_buttons_only_and_one_tap_emergency(SL):
     ta.set_linked_name(ME, "علي")
     text, kb = ua._home(ME)
     labels = [b.text for r in kb.inline_keyboard for b in r]
-    assert labels == ["🚑 اليوم طوارئ", "❌ غائب اليوم", "🌴 طلب إجازة"]
+    assert labels == ["🚑 اليوم طوارئ", "🌴 طلب إجازة"]
     assert "أمس" not in text and "الشهر" not in text
     ctx = SimpleNamespace(user_data={}, bot=None)
     q = _Q("att:em:0")
@@ -333,10 +333,12 @@ def test_media_ignored_outside_attach_step(SL):
     assert not m.replies                                  # لا يبتلع صور المرفقات الطبية وغيرها
 
 
-def test_absent_button_records_notifies_and_counts(SL, monkeypatch):
+def test_absence_is_admin_only(SL, monkeypatch):
+    """❌ الغياب من الأدمن فقط: لا زر عند المترجم، والمترجم لا يلغيه ولا يحوّله طوارئ."""
     from bot.handlers.user import user_attendance as ua
-    import config.settings as cs
-    monkeypatch.setattr(cs, "ADMIN_IDS", [900])
+    from bot.handlers.admin import admin_attendance as aa
+    monkeypatch.setattr("bot.handlers.admin.decorators.is_admin", lambda uid: True, raising=False)
+    monkeypatch.setattr("bot.shared_auth.is_admin", lambda uid: False)
     msgs = []
 
     async def send_message(chat_id, text, **k):
@@ -345,24 +347,48 @@ def test_absent_button_records_notifies_and_counts(SL, monkeypatch):
     ctx = SimpleNamespace(user_data={}, bot=SimpleNamespace(send_message=send_message))
     today = ta.today_ist()
 
-    def press(data):
+    def tr_press(data):
         q = _Q(data)
         asyncio.run(ua.on_callback(SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=ME),
                                                    effective_message=q.message), ctx))
         return q
 
-    q = press("att:ab:0")
-    assert ta.recorded_kind(ME, today) == "absent"
-    assert msgs and msgs[0][0] == 900 and "علي" in msgs[0][1]
-    assert [b.text for r in q.edits[-1][1].inline_keyboard for b in r][0] == "↩️ إلغاء غياب اليوم"
-    # الغياب المصرَّح يُحسب غياباً لا عذراً
-    assert ta.summarize(today, today, ["علي"])["علي"]["absent"] == 1
-    assert ta.daily_board(today)[0]["kind"] in ("absent", "none")
-    # التبديل إلى طوارئ ثم الإلغاء
-    press("att:abx:0")
+    def adm_press(data):
+        q = _Q(data)
+        upd = SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=1, full_name="Admin"))
+        asyncio.run(getattr(aa.on_callback, "__wrapped__", aa.on_callback)(upd, ctx))
+        return q
+
+    # زر قديم في رسالة سابقة لا يسجّل شيئاً
+    tr_press("att:ab:0")
     assert ta.recorded_kind(ME, today) is None
-    ta.set_absent(ME, "علي", today)
-    assert ta.set_emergency(ME, "علي", today) == "ok" and ta.recorded_kind(ME, today) == "emergency"
+
+    # المترجم سجّل طوارئ ⇒ الأدمن يسجّل غياباً فوقها
+    ta.set_emergency(ME, "علي", today)
+    q = adm_press("attadm:abs:0")
+    cbs = [b.callback_data for r in q.edits[-1][1].inline_keyboard for b in r]
+    assert f"attadm:abt:0:{ME}" in cbs
+    adm_press(f"attadm:abt:0:{ME}")
+    assert ta.recorded_kind(ME, today) == "absent"
+    assert msgs and msgs[-1][0] == ME and "غياب" in msgs[-1][1]
+    assert ta.summarize(today, today, ["علي"])["علي"]["absent"] == 1
+
+    # المترجم: لا إلغاء ولا تحويل لطوارئ
+    text, kb = ua._home(ME)
+    assert "غياب" in text and not kb.inline_keyboard[0][0].text.startswith("↩️")
+    assert all(b.callback_data not in ("att:abx:0", "att:em:0") for r in kb.inline_keyboard for b in r)
+    assert ta.set_emergency(ME, "علي", today) == "is_absent"
+    tr_press("att:abx:0")
+    assert ta.recorded_kind(ME, today) == "absent"
+
+    # الأدمن يلغيه بضغطة ثانية ⇒ يُبلَّغ المترجم
+    adm_press(f"attadm:abt:0:{ME}")
+    assert ta.recorded_kind(ME, today) is None and "أُلغي" in msgs[-1][1]
+
+    # لا غياب على من أنزل تقريراً
+    _report(SL, today, uid=OTHER)
+    assert ta.admin_set_absent(OTHER, "سامي", today) == "has_reports"
+    assert ta.admin_set_absent(ME, "علي", today + timedelta(days=1)) == "not_allowed"
 
 
 def test_sunday_is_default_off_and_sunday_cover_counts_as_work(SL, monkeypatch):

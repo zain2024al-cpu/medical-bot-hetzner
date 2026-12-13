@@ -169,6 +169,8 @@ def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
         row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
         if row and row.kind == "leave":
             return "has_leave"
+        if row and row.kind == "absent" and kind == "emergency":
+            return "is_absent"          # غياب سجّلته الإدارة — لا يغيّره المترجم
         if row:
             row.kind = kind
         else:
@@ -191,6 +193,39 @@ def clear_day_mark(tg_id: int, day: date, kind: str) -> bool:
         return False
     with _SL()() as s:
         n = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day, kind=kind).delete()
+        s.commit()
+    return bool(n)
+
+
+ADMIN_ABSENCE_MAX_DAYS = 30
+
+
+def admin_set_absent(tg_id: int, name: str | None, day: date) -> str:
+    """❌ الغياب يسجّله الأدمن فقط (يطغى على «طوارئ» المترجم).
+    ok | has_reports | has_leave | not_allowed"""
+    from db.models import TranslatorDayStatus
+    today = today_ist()
+    if day > today or (today - day).days > ADMIN_ABSENCE_MAX_DAYS:
+        return "not_allowed"
+    if reports_count_on(tg_id, day):
+        return "has_reports"
+    with _SL()() as s:
+        row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
+        if row and row.kind == "leave":
+            return "has_leave"
+        if row:
+            row.kind = "absent"
+        else:
+            s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name or linked_name(tg_id),
+                                      day=day, kind="absent"))
+        s.commit()
+    return "ok"
+
+
+def admin_clear_absent(tg_id: int, day: date) -> bool:
+    from db.models import TranslatorDayStatus
+    with _SL()() as s:
+        n = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day, kind="absent").delete()
         s.commit()
     return bool(n)
 

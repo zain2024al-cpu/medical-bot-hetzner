@@ -3,6 +3,7 @@
 • إشعار فوري لكل أدمن عند طلب إجازة جديد + أزرار ✅ اعتماد / ❌ رفض.
 • لوحة يومية (من قائمة «📊 التقييم»): حالة كل مترجم ليوم، مع التنقل بين الأيام.
 • الطلبات المعلّقة، والإجازات الجارية/القادمة مع إمكانية إلغاء المعتمدة.
+• ❌ تسجيل الغياب/إلغاؤه — من الأدمن فقط (لا زر غياب عند المترجم).
 """
 from __future__ import annotations
 
@@ -71,20 +72,6 @@ async def notify_admins_new_request(bot, req_id: int) -> int:
     return sent
 
 
-async def notify_admins_absence(bot, name: str, day) -> int:
-    """إشعار معلوماتي (بلا أزرار) عند تسجيل مترجم غيابه."""
-    from config.settings import ADMIN_IDS
-    sent = 0
-    for admin_id in ADMIN_IDS or []:
-        try:
-            await bot.send_message(admin_id, f"❌ *غياب*\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}\n\n"
-                                             f"سجّل المترجم غيابه اليوم.", parse_mode="Markdown")
-            sent += 1
-        except Exception as exc:
-            logger.warning(f"[attendance] absence notify {admin_id} failed: {exc}")
-    return sent
-
-
 # ── اللوحة اليومية ─────────────────────────────────────────────────────────────
 
 def _board(offset: int) -> tuple[str, KB]:
@@ -117,6 +104,7 @@ def _board(offset: int) -> tuple[str, KB]:
     if offset > 0:
         nav.append(B("اليوم التالي ▶️", callback_data=f"{_PFX}:board:{offset - 1}"))
     rows = [nav,
+            [B("❌ تسجيل غياب / إلغاؤه", callback_data=f"{_PFX}:abs:{offset}")],
             [B(f"🌴 طلبات الإجازة المعلّقة ({n_pend})", callback_data=f"{_PFX}:pend")],
             [B("📆 الإجازات الجارية والقادمة", callback_data=f"{_PFX}:active")],
             [B("🔄 تحديث", callback_data=f"{_PFX}:board:{offset}"), B("❌ إغلاق", callback_data=f"{_PFX}:close")]]
@@ -124,6 +112,39 @@ def _board(offset: int) -> tuple[str, KB]:
     if len(text) > 3900:
         text = text[:3900] + "\n…"
     return text, KB(rows)
+
+
+def _absence_screen(offset: int) -> tuple[str, KB]:
+    """قائمة المترجمين ليوم معيّن: زر لكل واحد يسجّل غيابه أو يلغيه.
+    من لديه تقارير (عمل) أو إجازة معتمدة لا يظهر — لا معنى لغيابه."""
+    day = ta.today_ist() - timedelta(days=offset)
+    board = [b for b in ta.daily_board(day) if b["kind"] not in ("work", "leave")]
+    lines = [f"❌ *تسجيل الغياب* — {ta.day_label(day)}\n",
+             "اضغط على اسم المترجم لتسجيل غيابه، واضغط مرة أخرى لإلغائه.",
+             "🚑 = سجّل طوارئ (تسجيل الغياب يلغيها).",
+             "⚠️ اليوم الماضي بلا تقرير ولا طوارئ يُحسب غياباً تلقائياً حتى لو أُلغي التسجيل.",
+             "يُبلَّغ المترجم تلقائياً.\n"]
+    rows = []
+    for b in board:
+        marked = b["kind"] == "absent" and ta.recorded_kind(b["tg_user_id"], day) == "absent"
+        if marked:
+            label = f"❌ {b['name']}  ↩️ إلغاء الغياب"
+        elif b["kind"] == "absent":            # يوم ماضٍ بلا شيء ⇒ غياب تلقائي
+            label = f"⏳ {b['name']} (غياب تلقائي) — تأكيد"
+        else:
+            label = f"{ta.KIND_ICON.get(b['kind'], '▫️')} {b['name']}"
+        rows.append([B(label[:60], callback_data=f"{_PFX}:abt:{offset}:{b['tg_user_id']}")])
+    if not board:
+        lines.append("لا يوجد مترجمون بلا تقارير أو إجازة في هذا اليوم.")
+    nav = []
+    if offset < ta.ADMIN_ABSENCE_MAX_DAYS:
+        nav.append(B("◀️ اليوم السابق", callback_data=f"{_PFX}:abs:{offset + 1}"))
+    if offset > 0:
+        nav.append(B("اليوم التالي ▶️", callback_data=f"{_PFX}:abs:{offset - 1}"))
+    if nav:
+        rows.append(nav)
+    rows.append([B("🔙 رجوع للوحة", callback_data=f"{_PFX}:board:{offset}")])
+    return "\n".join(lines), KB(rows)
 
 
 def _active_approved() -> list[dict]:
@@ -192,6 +213,34 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await _edit(q, text, kb)
     elif action == "pend":
         await _pending(q)
+    elif action == "abs":
+        text, kb = _absence_screen(int(arg or 0))
+        await _edit(q, text, kb)
+    elif action == "abt":
+        offset, uid = int(arg or 0), int(parts[3])
+        day = ta.today_ist() - timedelta(days=offset)
+        entry = next((b for b in ta.daily_board(day) if b["tg_user_id"] == uid), None)
+        name = entry["name"] if entry else str(uid)
+        if entry and entry["kind"] == "absent" and ta.recorded_kind(uid, day) == "absent":
+            ta.admin_clear_absent(uid, day)
+            msg = f"↩️ أُلغي تسجيل غيابك ليوم {ta.day_label(day)} من الإدارة."
+        else:
+            res = ta.admin_set_absent(uid, name, day)
+            if res != "ok":
+                await q.message.reply_text({
+                    "has_reports": f"⚠️ {name} لديه تقارير في هذا اليوم ⇒ يُحسب عملاً.",
+                    "has_leave": f"⚠️ {name} في إجازة معتمدة هذا اليوم.",
+                    "not_allowed": "⚠️ لا يمكن التسجيل لهذا اليوم."}.get(res, "⚠️ تعذّر التسجيل."))
+                msg = None
+            else:
+                msg = f"❌ سُجِّل عليك *غياب* ليوم {ta.day_label(day)} من الإدارة.\nللاستفسار تواصل مع الإدارة."
+        if msg:
+            try:
+                await context.bot.send_message(uid, msg, parse_mode="Markdown")
+            except Exception:
+                logger.debug("attadm: notify absence failed", exc_info=True)
+        text, kb = _absence_screen(offset)
+        await _edit(q, text, kb)
     elif action == "active":
         reqs = _active_approved()
         lines = ["📆 *الإجازات الجارية والقادمة*\n"]

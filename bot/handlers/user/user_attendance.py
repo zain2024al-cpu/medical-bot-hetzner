@@ -1,7 +1,8 @@
 """🗓️ حضوري — شاشة المترجم لحالته اليومية (طوارئ) وطلبات الإجازة.
 
 «✅ عمل» لا يحتاج زراً: أي تقرير يُنزله المترجم يسجّل يومه عملاً تلقائياً.
-«❌ غياب» يُحسب تلقائياً. فالمترجم يسجّل بنفسه فقط ما لا يظهر في التقارير:
+«❌ غياب» يُحسب تلقائياً أو تسجّله الإدارة (لا زر له عند المترجم).
+فالمترجم يسجّل بنفسه فقط ما لا يظهر في التقارير:
   🚑 طوارئ فقط (لم ينزل المستشفيات لعدم وجود مرضى) — لليوم أو أمس.
   🌴 طلب إجازة مسبَّب ⇒ يصل للأدمن للاعتماد أو الرفض.
 """
@@ -54,17 +55,18 @@ def _md(s: str) -> str:
 # ── الشاشة الرئيسية ────────────────────────────────────────────────────────────
 
 def _home(tg_id: int) -> tuple[str, KB]:
-    """أزرار تفاعلية فقط: 🚑 اليوم طوارئ — ❌ غائب اليوم — 🌴 طلب إجازة.
-    بعد التسجيل يتحوّل الزر نفسه إلى «↩️ إلغاء …» لتصحيح الخطأ."""
+    """أزرار تفاعلية فقط: 🚑 اليوم طوارئ — 🌴 طلب إجازة.
+    بعد التسجيل يتحوّل زر الطوارئ إلى «↩️ إلغاء …» لتصحيح الخطأ.
+    ❌ الغياب تسجّله الإدارة فقط ⇒ يُعرض للمترجم بلا إلغاء."""
     kind = ta.recorded_kind(tg_id, ta.today_ist())
     text = "🗓️ *حضوري*\n\nاختر:"
     if kind == "emergency":
         rows = [[B("↩️ إلغاء طوارئ اليوم", callback_data="att:emx:0")]]
     elif kind == "absent":
-        rows = [[B("↩️ إلغاء غياب اليوم", callback_data="att:abx:0")]]
+        text = "🗓️ *حضوري*\n\n❌ اليوم مسجّل *غياب* من الإدارة.\nللاستفسار تواصل مع الإدارة."
+        rows = []
     else:
-        rows = [[B("🚑 اليوم طوارئ", callback_data="att:em:0"),
-                 B("❌ غائب اليوم", callback_data="att:ab:0")]]
+        rows = [[B("🚑 اليوم طوارئ", callback_data="att:em:0")]]
     rows.append([B("🌴 طلب إجازة", callback_data="att:lv")])
     return text, KB(rows)
 
@@ -326,6 +328,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             msg = {"ok": "✅ تم تسجيل اليوم طوارئ.",
                    "has_reports": "⚠️ لديك تقارير اليوم ⇒ يُحسب «عمل» تلقائياً.",
                    "has_leave": "⚠️ اليوم مسجّل إجازة معتمدة.",
+                   "is_absent": "⚠️ اليوم مسجّل غياب من الإدارة.",
                    "not_allowed": "⚠️ يمكن تسجيل الطوارئ لليوم فقط."}.get(res)
             await q.answer(msg, show_alert=res != "ok")
         else:
@@ -334,22 +337,8 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await _go_home(update, context)
         return
 
-    if action in ("ab", "abx"):
-        day = ta.today_ist()
-        if action == "ab":
-            name = ta.linked_name(tg_id)
-            res = ta.set_absent(tg_id, name, day)
-            msg = {"ok": "❌ تم تسجيل غيابك اليوم وأُبلغت الإدارة.",
-                   "has_reports": "⚠️ لديك تقارير اليوم ⇒ يُحسب «عمل» تلقائياً.",
-                   "has_leave": "⚠️ اليوم مسجّل إجازة معتمدة.",
-                   "not_allowed": "⚠️ غير متاح."}.get(res)
-            await q.answer(msg, show_alert=True)
-            if res == "ok":
-                from bot.handlers.admin.admin_attendance import notify_admins_absence
-                await notify_admins_absence(context.bot, name or str(tg_id), day)
-        else:
-            ta.clear_day_mark(tg_id, day, "absent")
-            await q.answer("↩️ أُلغي تسجيل الغياب.")
+    if action in ("ab", "abx"):               # أزرار قديمة في رسائل سابقة
+        await q.answer("ℹ️ الغياب تسجّله الإدارة فقط.", show_alert=True)
         await _go_home(update, context)
         return
     if action == "lv":
