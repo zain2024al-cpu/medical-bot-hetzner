@@ -29,6 +29,16 @@ async def patient_search_inline_handler(update: Update, context: ContextTypes.DE
     - يعرض جميع الأسماء المضافة (حتى المضافة حديثاً من الأدمن)
     - بسيط وسريع
     """
+    # 🔍 بحث المستشفيات/الأقسام (بادئة «مستشفى:» / «قسم:») — قبل بحث المرضى
+    try:
+        from bot.handlers.user.user_reports_add_new_system.selection_search_inline import (
+            answer_selection_query,
+        )
+        if await answer_selection_query(update, context):
+            return
+    except Exception:
+        logger.debug("تم تجاهل استثناء في توجيه بحث المستشفى/القسم", exc_info=True)
+
     try:
         query_text = update.inline_query.query.strip() if update.inline_query.query else ""
         # إزالة "بحث: " أو "بحث:" من بداية النص إذا كان موجوداً

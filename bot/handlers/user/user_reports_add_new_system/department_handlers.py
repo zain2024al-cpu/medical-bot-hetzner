@@ -53,14 +53,15 @@ def _build_departments_keyboard(page=0, search_query="", context=None):
             unique_departments.append(dept)
     all_departments = unique_departments
 
-    # تصفية الأقسام إذا كان هناك بحث
+    # تصفية الأقسام إذا كان هناك بحث — يطابق الاسم أو أحد تخصصاته الفرعية
+    # (كتابة «عظام» تُظهر «الجراحة» لأن «جراحة العظام» من فروعه).
     if search_query:
-        search_lower = search_query.lower()
-        filtered_depts = []
-        for dept in all_departments:
-            if search_lower in dept.lower():
-                filtered_depts.append(dept)
-        all_departments = filtered_depts
+        from .selection_search_inline import matches
+        all_departments = [
+            d for d in all_departments
+            if matches(d, search_query)
+            or any(matches(sub, search_query) for sub in PREDEFINED_DEPARTMENTS.get(d, []))
+        ]
 
     total = len(all_departments)
     page_items, page, total_pages = paginate(all_departments, page, per_page=items_per_page)
@@ -89,12 +90,22 @@ def _build_departments_keyboard(page=0, search_query="", context=None):
     if nav_row:
         keyboard.append(nav_row)
 
+    # 🔍 بحث فوري يشمل التخصصات الفرعية — اختيار «جراحة العظام» مباشرة
+    from .selection_search_inline import DEPT_PREFIX
+    search_row = [InlineKeyboardButton("🔍 بحث عن قسم",
+                                       switch_inline_query_current_chat=f"{DEPT_PREFIX} ")]
+    if search_query:
+        search_row.append(InlineKeyboardButton("📋 كل الأقسام", callback_data="dept_page:all"))
+    keyboard.append(search_row)
+
     keyboard.append([
         InlineKeyboardButton("🔙 رجوع", callback_data="go_to_hospital_selection"),
         InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel")
     ])
 
     context_line = f"🔍 نتائج: **{search_query}**" if search_query else ""
+    if search_query and not total:
+        context_line += "\n❌ لا نتائج — جرّب كلمة أخرى أو اضغط «📋 كل الأقسام»"
     text = screen_header(
         icon="🏷️", title="اختيار القسم",
         step=4, total_steps=6,
@@ -222,27 +233,76 @@ async def handle_department_page(update: Update, context: ContextTypes.DEFAULT_T
     """معالج التنقل بين صفحات الأقسام"""
     query = update.callback_query
     await query.answer()
-    page = int(query.data.split(":", 1)[1])
-    search = context.user_data.get("report_tmp", {}).get("departments_search", "")
+    arg = query.data.split(":", 1)[1]
+    report_tmp = context.user_data.setdefault("report_tmp", {})
+    if arg == "all":                      # «📋 كل الأقسام» ⇒ مسح البحث
+        page, search = 0, ""
+        report_tmp["departments_search"] = ""
+    else:
+        page = int(arg)
+        search = report_tmp.get("departments_search", "")
     text, keyboard, search = _build_departments_keyboard(page, search, context)
     await query.edit_message_text(text, reply_markup=keyboard, parse_mode="Markdown")
     return STATE_SELECT_DEPARTMENT
 
 
 async def handle_department_search(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """معالج البحث في الأقسام"""
-    if update.message:
-        search_mode = context.user_data.get("report_tmp", {}).get("departments_search_mode", False)
-        if search_mode:
-            search_query = update.message.text.strip()
-            report_tmp = context.user_data.setdefault("report_tmp", {})
-            report_tmp["departments_search"] = search_query
-            report_tmp["departments_search_mode"] = False
-            text, keyboard, _ = _build_departments_keyboard(0, search_query, context)
-            await update.message.reply_text(text, reply_markup=keyboard, parse_mode="Markdown")
+    """نص في شاشة القسم:
+    - «__DEPT_SELECTED__:الاسم» من 🔍 البحث الفوري ⇒ اختيار مباشر (رئيسي/مباشر/فرعي).
+    - أي نص آخر ⇒ تصفية القائمة به."""
+    from .selection_search_inline import DEPT_SELECTED, searchable_departments
+    from .doctor_handlers import show_doctor_input
+    if not update.message or not update.message.text:
+        return STATE_SELECT_DEPARTMENT
+    text = update.message.text.strip()
+
+    if text.startswith("__"):
+        try:
+            await update.message.delete()
+        except Exception:
+            logger.debug("تم تجاهل استثناء في handle_department_search", exc_info=True)
+        if not text.startswith(DEPT_SELECTED):
             return STATE_SELECT_DEPARTMENT
-        else:
+        name = text[len(DEPT_SELECTED):].strip()
+        parent_of = dict(searchable_departments())
+        if name not in parent_of:
+            await render_department_selection(update.message, context)
             return STATE_SELECT_DEPARTMENT
+
+        report_tmp = context.user_data.setdefault("report_tmp", {})
+        for k in ("departments_search", "departments_search_mode", "departments_list"):
+            report_tmp.pop(k, None)
+
+        if name in PREDEFINED_DEPARTMENTS:            # قسم رئيسي ⇒ اختيار التخصص
+            report_tmp["main_department"] = name
+            await update.message.reply_text(
+                f"✅ **تم اختيار القسم الرئيسي**\n\n🏷️ **القسم:**\n{name}\n\nيرجى اختيار التخصص الفرعي:",
+                parse_mode="Markdown")
+            await show_subdepartment_options(update.message, context, name)
+            return R_SUBDEPARTMENT
+
+        parent = parent_of[name]
+        report_tmp["department_name"] = name
+        if parent:                                     # تخصص فرعي ⇒ نفس مسار اختيار الفرع
+            report_tmp["main_department"] = parent
+            report_tmp.setdefault("step_history", []).append(R_SUBDEPARTMENT)
+            context.user_data['last_valid_state'] = 'search_doctor_screen'
+        else:                                          # قسم مباشر
+            report_tmp.setdefault("step_history", []).append(R_DEPARTMENT)
+        nav_push(context, STATE_SELECT_DOCTOR)
+        context.user_data['_conversation_state'] = STATE_SELECT_DOCTOR
+        label = f"{name}\n↳ ضمن: {parent}" if parent else name
+        await update.message.reply_text(
+            f"✅ **تم اختيار القسم**\n\n🏷️ **القسم:**\n{label}", parse_mode="Markdown")
+        await show_doctor_input(update.message, context)
+        return STATE_SELECT_DOCTOR
+
+    report_tmp = context.user_data.setdefault("report_tmp", {})
+    report_tmp["departments_search"] = text
+    report_tmp["departments_search_mode"] = False
+    kb_text, keyboard, _ = _build_departments_keyboard(0, text, context)
+    await update.message.reply_text(kb_text, reply_markup=keyboard, parse_mode="Markdown")
+    return STATE_SELECT_DEPARTMENT
 
 
 async def show_subdepartment_options(message, context, main_dept, page=0):
