@@ -263,3 +263,71 @@ def test_home_is_buttons_only_and_one_tap_emergency(SL):
     assert ta.recorded_kind(ME, ta.today_ist()) == "emergency"
     assert "تم تسجيل اليوم طوارئ" in q.alerts[0]
     assert [b.text for r in q.edits[-1][1].inline_keyboard for b in r][0] == "↩️ إلغاء طوارئ اليوم"
+
+
+def test_leave_with_attachments_reaches_admin(SL, monkeypatch):
+    from telegram.ext import ApplicationHandlerStop
+    from bot.handlers.user import user_attendance as ua
+    from bot.handlers.admin import admin_attendance as aa
+    import config.settings as cs
+    monkeypatch.setattr(cs, "ADMIN_IDS", [900])
+    calls = []
+
+    async def send_photo(chat_id, file_id, caption=None):
+        calls.append(("photo", chat_id, file_id))
+
+    async def send_document(chat_id, file_id, caption=None):
+        calls.append(("doc", chat_id, file_id))
+
+    async def send_message(chat_id, text, **k):
+        calls.append(("msg", chat_id, text))
+    bot = SimpleNamespace(send_photo=send_photo, send_document=send_document, send_message=send_message)
+    ta.set_linked_name(ME, "علي")
+    ctx = SimpleNamespace(user_data={}, bot=bot)
+    user = SimpleNamespace(id=ME, full_name="Ali")
+
+    def press(data):
+        q = _Q(data)
+        asyncio.run(ua.on_callback(SimpleNamespace(callback_query=q, effective_user=user,
+                                                   effective_message=q.message), ctx))
+        return q
+
+    def send_media(photo=None, doc=None, group=None):
+        m = _M(None)
+        m.photo = [SimpleNamespace(file_id="small"), SimpleNamespace(file_id=photo)] if photo else None
+        m.document = SimpleNamespace(file_id=doc) if doc else None
+        m.media_group_id = group
+        with pytest.raises(ApplicationHandlerStop):
+            asyncio.run(ua.on_media(SimpleNamespace(message=m, callback_query=None, effective_user=user,
+                                                    effective_message=m), ctx))
+        return m
+
+    press("att:lv")
+    press("att:lvs:0")
+    press("att:lvd:2")
+    m = _M("اختبارات الجامعة")
+    with pytest.raises(ApplicationHandlerStop):
+        asyncio.run(ua.on_text(SimpleNamespace(message=m, callback_query=None, effective_user=user,
+                                               effective_message=m), ctx))
+    assert "أرفق صورة" in m.replies[-1][0]
+    r1 = send_media(photo="EXAM_SCHEDULE")
+    assert "استُلم: *1*" in r1.replies[-1][0]
+    r2 = send_media(doc="EXAM_PDF")
+    assert "استُلم: *2*" in r2.replies[-1][0]
+    q = press("att:lvattok")
+    assert "المرفقات: 2" in q.edits[-1][0]
+    press("att:lvok")
+    req = ta.my_requests(ME)[0]
+    assert req["attachments"] == [{"t": "photo", "id": "EXAM_SCHEDULE"}, {"t": "doc", "id": "EXAM_PDF"}]
+    # الأدمن: المرفقات أولاً ثم الطلب بأزرار القرار
+    assert [c[0] for c in calls] == ["photo", "doc", "msg"] and all(c[1] == 900 for c in calls)
+    assert "المرفقات: 2" in calls[-1][2]
+
+
+def test_media_ignored_outside_attach_step(SL):
+    from bot.handlers.user import user_attendance as ua
+    ctx = SimpleNamespace(user_data={}, bot=None)
+    m = _M(None)
+    m.photo, m.document, m.media_group_id = [SimpleNamespace(file_id="x")], None, None
+    asyncio.run(ua.on_media(SimpleNamespace(message=m, effective_user=SimpleNamespace(id=ME)), ctx))
+    assert not m.replies                                  # لا يبتلع صور المرفقات الطبية وغيرها

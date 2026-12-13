@@ -31,7 +31,21 @@ def _req_text(r: dict, head: str = "🌴 *طلب إجازة جديد*") -> str:
             f"📅 من: {ta.day_label(r['start'])}\n"
             f"📅 إلى: {ta.day_label(r['end'])}\n"
             f"🔢 المدة: {r['days']} يوم\n"
-            f"📝 السبب: {_md(r['reason'])}")
+            f"📝 السبب: {_md(r['reason'])}"
+            + (f"\n📎 المرفقات: {len(r.get('attachments') or [])} (أعلاه)" if r.get("attachments") else ""))
+
+
+async def send_attachments(bot, chat_id: int, r: dict) -> None:
+    """يرسل مرفقات الطلب (صور/ملفات) — قبل نص الطلب حتى تبقى أزرار القرار آخر رسالة."""
+    for i, a in enumerate(r.get("attachments") or [], 1):
+        cap = f"📎 مرفق {i} — طلب إجازة #{r['id']} ({r['name'] or ''})"
+        try:
+            if a.get("t") == "photo":
+                await bot.send_photo(chat_id, a["id"], caption=cap)
+            else:
+                await bot.send_document(chat_id, a["id"], caption=cap)
+        except Exception as exc:
+            logger.warning(f"[attendance] attachment send to {chat_id} failed: {exc}")
 
 
 def _decision_kb(req_id: int) -> KB:
@@ -48,6 +62,7 @@ async def notify_admins_new_request(bot, req_id: int) -> int:
     sent = 0
     for admin_id in ADMIN_IDS or []:
         try:
+            await send_attachments(bot, admin_id, r)
             await bot.send_message(admin_id, _req_text(r), reply_markup=_decision_kb(req_id),
                                    parse_mode="Markdown")
             sent += 1
@@ -189,6 +204,10 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 logger.debug("attadm: notify revoke failed", exc_info=True)
         text, kb = _board(0)
         await _edit(q, text, kb)
+    elif action == "files":
+        r = ta.get_request(int(arg))
+        if r:
+            await send_attachments(context.bot, q.message.chat_id, r)
     elif action == "close":
         await _edit(q, "✅ تم الإغلاق.", None)
 
@@ -207,6 +226,9 @@ async def _pending(q) -> None:
                      f"   📝 {_md(r['reason'][:150])}\n")
         rows.append([B(f"✅ اعتماد #{r['id']}", callback_data=f"{_PFX}:okp:{r['id']}"),
                      B(f"❌ رفض #{r['id']}", callback_data=f"{_PFX}:nop:{r['id']}")])
+        if r.get("attachments"):
+            rows.append([B(f"📎 عرض مرفقات #{r['id']} ({len(r['attachments'])})",
+                           callback_data=f"{_PFX}:files:{r['id']}")])
     rows.append([B("🔙 رجوع", callback_data=f"{_PFX}:board:0")])
     await _edit(q, "\n".join(lines), KB(rows))
 

@@ -132,7 +132,8 @@ def _leave_summary(st: dict) -> str:
             f"📅 من: {ta.day_label(start)}\n"
             f"📅 إلى: {ta.day_label(end)}\n"
             f"🔢 المدة: {st['days']} يوم\n"
-            f"📝 السبب: {_md(st.get('reason', ''))}")
+            f"📝 السبب: {_md(st.get('reason', ''))}\n"
+            f"📎 المرفقات: {len(st.get('att') or []) or 'لا يوجد'}")
 
 
 async def _ask_start(update: Update, context) -> None:
@@ -144,7 +145,7 @@ async def _ask_start(update: Update, context) -> None:
             [B(f"بعد غد ({(t + timedelta(days=2)).strftime('%d-%m')})", callback_data="att:lvs:2"),
              B("📅 تاريخ آخر", callback_data="att:lvs:x")],
             [B("🔙 رجوع", callback_data="att:home")]]
-    await _show(update, "🌴 *طلب إجازة* — الخطوة 1 من 3\n\n📅 من أي يوم تبدأ الإجازة؟", KB(rows))
+    await _show(update, "🌴 *طلب إجازة* — الخطوة 1 من 4\n\n📅 من أي يوم تبدأ الإجازة؟", KB(rows))
 
 
 async def _ask_days(update: Update, context) -> None:
@@ -154,7 +155,7 @@ async def _ask_days(update: Update, context) -> None:
     nums = [B(str(n), callback_data=f"att:lvd:{n}") for n in _DAY_CHOICES]
     rows = [nums[:4], nums[4:], [B("🔢 عدد آخر", callback_data="att:lvd:x")],
             [B("🔙 رجوع", callback_data="att:lv")]]
-    await _show(update, f"🌴 *طلب إجازة* — الخطوة 2 من 3\n\n📅 البداية: {ta.day_label(start)}\n\n"
+    await _show(update, f"🌴 *طلب إجازة* — الخطوة 2 من 4\n\n📅 البداية: {ta.day_label(start)}\n\n"
                         f"🔢 كم يوماً؟", KB(rows))
 
 
@@ -164,16 +165,42 @@ async def _ask_reason(update: Update, context) -> None:
     start = date.fromisoformat(st["start"])
     end = start + timedelta(days=st["days"] - 1)
     await _show(update,
-                f"🌴 *طلب إجازة* — الخطوة 3 من 3\n\n📅 {ta.day_label(start)} ← {ta.day_label(end)} "
+                f"🌴 *طلب إجازة* — الخطوة 3 من 4\n\n📅 {ta.day_label(start)} ← {ta.day_label(end)} "
                 f"({st['days']} يوم)\n\n📝 *اكتب سبب الإجازة* في رسالة (مثال: مرض، ظرف عائلي، سفر…):",
                 KB([[B("🔙 رجوع", callback_data="att:lvback_days")]]))
+
+
+def _attach_prompt(st: dict) -> tuple[str, KB]:
+    n = len(st.get("att") or [])
+    text = ("🌴 *طلب إجازة* — الخطوة 4 من 4\n\n"
+            "📎 *أرفق صورة أو ملفاً يدعم طلبك* (اختياري)\n"
+            "مثل: جدول اختبارات، تقرير طبي، تذكرة سفر…\n\n"
+            f"أرسل الصورة أو الملف الآن (حتى {ta.MAX_LEAVE_ATTACHMENTS})")
+    if n:
+        text += f"\n\n✅ استُلم: *{n}* مرفق — أرسل المزيد أو اضغط «متابعة»."
+        rows = [[B(f"✅ متابعة ({n} مرفق)", callback_data="att:lvattok")],
+                [B("🗑️ حذف المرفقات", callback_data="att:lvattclr"),
+                 B("🔙 رجوع", callback_data="att:lvback_reason")]]
+    else:
+        rows = [[B("⏭️ بدون مرفق", callback_data="att:lvattok")],
+                [B("🔙 رجوع", callback_data="att:lvback_reason")]]
+    return text, KB(rows)
+
+
+async def _ask_attach(update: Update, context) -> None:
+    st = _st(context)
+    st.update({"step": "lv_attach", "ts": time.time()})
+    text, kb = _attach_prompt(st)
+    await _show(update, text, kb)
 
 
 async def _ask_confirm(update: Update, context) -> None:
     st = _st(context)
     st.update({"step": "lv_confirm", "ts": time.time()})
     rows = [[B("📤 إرسال الطلب للأدمن", callback_data="att:lvok")],
-            [B("✏️ تعديل السبب", callback_data="att:lvback_reason"), B("❌ إلغاء", callback_data="att:home")]]
+            [B("✏️ تعديل السبب", callback_data="att:lvback_reason"),
+             B("📎 المرفقات", callback_data="att:lvatt")],
+            [B("❌ إلغاء", callback_data="att:home")]]
     await _show(update, _leave_summary(st) + "\n\nراجع الطلب ثم أرسله:", KB(rows))
 
 
@@ -213,7 +240,8 @@ async def _submit_leave(update: Update, context) -> None:
             show_alert=True)
         return
     name = ta.linked_name(tg_id)
-    req_id = ta.create_leave_request(tg_id, name, start, st["days"], st.get("reason", ""))
+    req_id = ta.create_leave_request(tg_id, name, start, st["days"], st.get("reason", ""),
+                                     attachments=st.get("att"))
     _reset(context)
     from bot.handlers.admin.admin_attendance import notify_admins_new_request
     sent = await notify_admins_new_request(context.bot, req_id)
@@ -330,6 +358,16 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         else:
             await _ask_days(update, context)
         return
+    if action in ("lvatt", "lvattok", "lvattclr"):
+        if not all(k in st for k in ("start", "days", "reason")):
+            await _go_home(update, context)
+        elif action == "lvattok":
+            await _ask_confirm(update, context)
+        else:
+            if action == "lvattclr":
+                st["att"] = []
+            await _ask_attach(update, context)
+        return
     if action == "lvback_reason":
         if "days" not in st:
             await _ask_start(update, context)
@@ -393,7 +431,37 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await update.message.reply_text("⚠️ اكتب السبب بوضوح (3 أحرف على الأقل).")
             raise ApplicationHandlerStop
         st["reason"] = text[:1000]
-        await _ask_confirm(update, context)
+        await _ask_attach(update, context)
+    raise ApplicationHandlerStop
+
+
+async def on_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """صورة/ملف أثناء خطوة مرفقات الإجازة فقط."""
+    st = context.user_data.get(_KEY) or {}
+    if st.get("step") != "lv_attach":
+        return
+    if time.time() - st.get("ts", 0) > _TIMEOUT:
+        _reset(context)
+        return
+    m = update.message
+    if m.photo:
+        item = {"t": "photo", "id": m.photo[-1].file_id}
+    elif m.document:
+        item = {"t": "doc", "id": m.document.file_id}
+    else:
+        return
+    att = st.setdefault("att", [])
+    st["ts"] = time.time()
+    if len(att) >= ta.MAX_LEAVE_ATTACHMENTS:
+        await m.reply_text(f"⚠️ الحد الأقصى {ta.MAX_LEAVE_ATTACHMENTS} مرفقات — اضغط «متابعة».")
+        raise ApplicationHandlerStop
+    att.append(item)
+    # ألبوم صور ⇒ رسالة تأكيد واحدة لأول صورة فقط (لا ضجيج)
+    gid = m.media_group_id
+    if not gid or gid != st.get("_last_group"):
+        st["_last_group"] = gid
+        text, kb = _attach_prompt(st)
+        await m.reply_text(text, reply_markup=kb, parse_mode="Markdown")
     raise ApplicationHandlerStop
 
 
@@ -403,3 +471,6 @@ def register(app) -> None:
     app.add_handler(CallbackQueryHandler(on_callback, pattern=r"^att:"), group=-4)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, on_text),
                     group=-4)
+    # مرفقات طلب الإجازة — group -5: قبل collector المرفقات (-1) ومعالجات الوسائط الأخرى
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & (filters.PHOTO | filters.Document.ALL),
+                                   on_media), group=-5)

@@ -181,13 +181,21 @@ def clear_emergency(tg_id: int, day: date) -> bool:
 
 # ── الإجازات ───────────────────────────────────────────────────────────────────
 
-def create_leave_request(tg_id: int, name: str | None, start: date, days: int, reason: str) -> int:
+MAX_LEAVE_ATTACHMENTS = 5
+
+
+def create_leave_request(tg_id: int, name: str | None, start: date, days: int, reason: str,
+                         attachments: list[dict] | None = None) -> int:
+    """attachments: [{"t": "photo"|"doc", "id": telegram_file_id}] — جدول اختبارات، تقرير طبي…"""
+    import json
     from db.models import TranslatorLeaveRequest
     days = max(1, min(int(days), MAX_LEAVE_DAYS))
+    att = [a for a in (attachments or []) if a.get("id")][:MAX_LEAVE_ATTACHMENTS]
     with _SL()() as s:
         req = TranslatorLeaveRequest(tg_user_id=tg_id, translator_name=name, start_day=start,
                                      end_day=start + timedelta(days=days - 1),
-                                     reason=(reason or "").strip()[:1000])
+                                     reason=(reason or "").strip()[:1000],
+                                     attachments=json.dumps(att) if att else None)
         s.add(req)
         s.commit()
         return req.id
@@ -205,10 +213,18 @@ def overlapping_request(tg_id: int, start: date, end: date):
         return _req_dict(r) if r else None
 
 
+def _att_list(r) -> list[dict]:
+    import json
+    try:
+        return json.loads(getattr(r, "attachments", None) or "[]")
+    except Exception:
+        return []
+
+
 def _req_dict(r) -> dict:
     return {"id": r.id, "tg_user_id": r.tg_user_id, "name": r.translator_name,
             "start": r.start_day, "end": r.end_day, "days": (r.end_day - r.start_day).days + 1,
-            "reason": r.reason or "", "status": r.status, "decided_by_name": r.decided_by_name,
+            "reason": r.reason or "", "status": r.status, "attachments": _att_list(r), "decided_by_name": r.decided_by_name,
             "created_at": r.created_at}
 
 

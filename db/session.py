@@ -207,6 +207,11 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                                  ("exit_documented_at", "DATETIME")):
                     _add_column_if_missing(conn, "patients", pt_cols, col, ddl)
 
+            if _table_exists(conn, "translator_leave_requests"):
+                lr_cols = _table_columns(conn, "translator_leave_requests")
+                # ✅ مرفقات طلب الإجازة (JSON: [{"t": "photo|doc", "id": file_id}]) — 2026-12-13
+                _add_column_if_missing(conn, "translator_leave_requests", lr_cols, "attachments", "TEXT")
+
             if _table_exists(conn, "treatment_plans"):
                 tp_cols = _table_columns(conn, "treatment_plans")
                 # ✅ نظام الدورة للكيماوي (دورة واحدة / عدة جلسات) — 2026-12-12

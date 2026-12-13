@@ -1222,6 +1222,7 @@ class TranslatorLeaveRequest(Base):
     start_day = Column(Date, nullable=False)
     end_day = Column(Date, nullable=False)
     reason = Column(Text, nullable=True)
+    attachments = Column(Text, nullable=True)     # JSON: [{"t": "photo"|"doc", "id": file_id}]
     status = Column(String(20), default="pending", index=True)   # pending|approved|rejected|cancelled
     decided_by = Column(Integer, nullable=True)
     decided_by_name = Column(String(255), nullable=True)
