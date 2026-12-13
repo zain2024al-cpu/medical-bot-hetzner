@@ -54,43 +54,12 @@ def _md(s: str) -> str:
 # ── الشاشة الرئيسية ────────────────────────────────────────────────────────────
 
 def _home(tg_id: int) -> tuple[str, KB]:
-    name = ta.linked_name(tg_id) or "—"
-    today = ta.today_ist()
-    yday = today - timedelta(days=1)
-    st_t, st_y = ta.day_status(tg_id, today), ta.day_status(tg_id, yday)
-    n_t = ta.reports_count_on(tg_id, today)
-
-    month_start = today.replace(day=1)
-    sm = ta.summarize(month_start, today, [name]).get(ta.normalize_name(name), {})
-
-    def line(st, n=0):
-        extra = f" ({n} تقرير)" if st == "work" and n else ""
-        return f"{ta.KIND_ICON[st]} {ta.KIND_LABEL[st]}{extra}"
-
-    text = (
-        f"🗓️ *حضوري*\n\n"
-        f"👤 {_md(name)}\n"
-        f"📅 اليوم: {ta.day_label(today)}\n\n"
-        f"• *اليوم:* {line(st_t, n_t)}\n"
-        f"• *أمس:* {line(st_y)}\n\n"
-        f"📊 *هذا الشهر:*\n"
-        f"✅ عمل {sm.get('work', 0)}  •  🚑 طوارئ {sm.get('emergency', 0)}  •  "
-        f"🌴 إجازة {sm.get('leave', 0)}  •  ❌ غياب {sm.get('absent', 0)}\n\n"
-        f"ℹ️ _أي تقرير تُنزله يسجّل يومك «عمل» تلقائياً. سجّل «طوارئ» فقط إذا لم "
-        f"تنزل المستشفيات لعدم وجود مرضى وبقيت جاهزاً، وإلا يُحسب اليوم غياباً._"
-    )
-    rows = []
-    if st_t in ("none",):
-        rows.append([B("🚑 اليوم طوارئ فقط (لا يوجد مرضى)", callback_data="att:em:0")])
-    elif st_t == "emergency":
-        rows.append([B("↩️ إلغاء طوارئ اليوم", callback_data="att:emx:0")])
-    if st_y == "absent":
-        rows.append([B("🚑 تسجيل أمس طوارئ (نسيت)", callback_data="att:em:1")])
-    elif st_y == "emergency":
-        rows.append([B("↩️ إلغاء طوارئ أمس", callback_data="att:emx:1")])
-    rows.append([B("🌴 طلب إجازة", callback_data="att:lv"), B("📋 طلباتي", callback_data="att:my")])
-    rows.append([B("👤 تغيير اسمي", callback_data="att:link"), B("❌ إغلاق", callback_data="att:close")])
-    return text, KB(rows)
+    """أزرار تفاعلية فقط (طلب المستخدم): 🚑 اليوم طوارئ — 🌴 طلب إجازة."""
+    emergency_today = ta.recorded_kind(tg_id, ta.today_ist()) == "emergency"
+    text = "🗓️ *حضوري*\n\nاختر:"
+    em = (B("↩️ إلغاء طوارئ اليوم", callback_data="att:emx:0") if emergency_today
+          else B("🚑 اليوم طوارئ", callback_data="att:em:0"))
+    return text, KB([[em], [B("🌴 طلب إجازة", callback_data="att:lv")]])
 
 
 async def _go_home(update: Update, context) -> None:
@@ -251,7 +220,7 @@ async def _submit_leave(update: Update, context) -> None:
     note = "✅ وصل للإدارة" if sent else "⚠️ تعذّر إشعار الإدارة تلقائياً — أبلغهم مباشرة"
     await _show(update, f"📤 *تم إرسال طلب الإجازة #{req_id}*\n\n{note}.\n"
                         f"ستصلك رسالة فور الاعتماد أو الرفض.",
-                KB([[B("🔙 حضوري", callback_data="att:home")]]))
+                KB([[B("🔙 رجوع", callback_data="att:home")]]))
 
 
 async def _my_requests(update: Update, context) -> None:
@@ -279,7 +248,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     arg = parts[2] if len(parts) > 2 else ""
     tg_id = update.effective_user.id
     st = _st(context)
-    if action not in ("lvok", "cx"):
+    if action not in ("lvok", "cx", "em", "emok", "emx"):
         try:
             await q.answer()
         except Exception:
@@ -317,23 +286,16 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     if action in ("em", "emok", "emx"):
         day = ta.today_ist() - timedelta(days=int(arg or 0))
-        if action == "em":
-            await _show(update,
-                        f"🚑 *تأكيد يوم طوارئ*\n\n📅 {ta.day_label(day)}\n\n"
-                        f"أؤكد أنني لم أنزل المستشفيات هذا اليوم *لعدم وجود مرضى*، "
-                        f"وبقيت جاهزاً للطوارئ.",
-                        KB([[B("✅ تأكيد", callback_data=f"att:emok:{arg}"),
-                             B("🔙 رجوع", callback_data="att:home")]]))
-            return
-        if action == "emok":
+        if action in ("em", "emok"):          # ضغطة واحدة تسجّل مباشرة
             res = ta.set_emergency(tg_id, ta.linked_name(tg_id), day)
-            msg = {"has_reports": "لديك تقارير في هذا اليوم ⇒ يُحسب «عمل» تلقائياً.",
-                   "has_leave": "هذا اليوم مسجّل إجازة معتمدة.",
-                   "not_allowed": "يمكن تسجيل الطوارئ لليوم أو أمس فقط."}.get(res)
-            if msg:
-                await q.answer(f"⚠️ {msg}", show_alert=True)
+            msg = {"ok": "✅ تم تسجيل اليوم طوارئ.",
+                   "has_reports": "⚠️ لديك تقارير اليوم ⇒ يُحسب «عمل» تلقائياً.",
+                   "has_leave": "⚠️ اليوم مسجّل إجازة معتمدة.",
+                   "not_allowed": "⚠️ يمكن تسجيل الطوارئ لليوم فقط."}.get(res)
+            await q.answer(msg, show_alert=res != "ok")
         else:
             ta.clear_emergency(tg_id, day)
+            await q.answer("↩️ أُلغي تسجيل الطوارئ.")
         await _go_home(update, context)
         return
 

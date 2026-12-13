@@ -247,3 +247,19 @@ def test_admin_approve_callback_notifies_translator(SL, monkeypatch):
     assert ta.get_request(rid)["status"] == "approved"
     assert msgs and msgs[0][0] == ME and "اعتُمدت" in msgs[0][1]
     assert ta.recorded_kind(ME, MON + timedelta(days=1)) == "leave"
+
+
+def test_home_is_buttons_only_and_one_tap_emergency(SL):
+    from bot.handlers.user import user_attendance as ua
+    ta.set_linked_name(ME, "علي")
+    text, kb = ua._home(ME)
+    labels = [b.text for r in kb.inline_keyboard for b in r]
+    assert labels == ["🚑 اليوم طوارئ", "🌴 طلب إجازة"]
+    assert "أمس" not in text and "الشهر" not in text
+    ctx = SimpleNamespace(user_data={}, bot=None)
+    q = _Q("att:em:0")
+    asyncio.run(ua.on_callback(SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=ME),
+                                               effective_message=q.message), ctx))
+    assert ta.recorded_kind(ME, ta.today_ist()) == "emergency"
+    assert "تم تسجيل اليوم طوارئ" in q.alerts[0]
+    assert [b.text for r in q.edits[-1][1].inline_keyboard for b in r][0] == "↩️ إلغاء طوارئ اليوم"
