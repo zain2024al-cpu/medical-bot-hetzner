@@ -71,6 +71,20 @@ async def notify_admins_new_request(bot, req_id: int) -> int:
     return sent
 
 
+async def notify_admins_absence(bot, name: str, day) -> int:
+    """إشعار معلوماتي (بلا أزرار) عند تسجيل مترجم غيابه."""
+    from config.settings import ADMIN_IDS
+    sent = 0
+    for admin_id in ADMIN_IDS or []:
+        try:
+            await bot.send_message(admin_id, f"❌ *غياب*\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}\n\n"
+                                             f"سجّل المترجم غيابه اليوم.", parse_mode="Markdown")
+            sent += 1
+        except Exception as exc:
+            logger.warning(f"[attendance] absence notify {admin_id} failed: {exc}")
+    return sent
+
+
 # ── اللوحة اليومية ─────────────────────────────────────────────────────────────
 
 def _board(offset: int) -> tuple[str, KB]:
@@ -81,7 +95,7 @@ def _board(offset: int) -> tuple[str, KB]:
         groups.setdefault(b["kind"], []).append(b)
     lines = [f"🗓️ *حضور المترجمين* — {ta.day_label(day)}\n"]
     counts = "  •  ".join(f"{ta.KIND_ICON[k]} {len(groups.get(k, []))}"
-                          for k in ("work", "emergency", "leave", "absent" if offset else "none")
+                          for k in ("work", "emergency", "leave", "none", "absent")
                           if groups.get(k))
     if counts:
         lines.append(counts + "\n")

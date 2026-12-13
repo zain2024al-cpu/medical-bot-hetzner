@@ -254,7 +254,7 @@ def test_home_is_buttons_only_and_one_tap_emergency(SL):
     ta.set_linked_name(ME, "علي")
     text, kb = ua._home(ME)
     labels = [b.text for r in kb.inline_keyboard for b in r]
-    assert labels == ["🚑 اليوم طوارئ", "🌴 طلب إجازة"]
+    assert labels == ["🚑 اليوم طوارئ", "❌ غائب اليوم", "🌴 طلب إجازة"]
     assert "أمس" not in text and "الشهر" not in text
     ctx = SimpleNamespace(user_data={}, bot=None)
     q = _Q("att:em:0")
@@ -331,3 +331,35 @@ def test_media_ignored_outside_attach_step(SL):
     m.photo, m.document, m.media_group_id = [SimpleNamespace(file_id="x")], None, None
     asyncio.run(ua.on_media(SimpleNamespace(message=m, effective_user=SimpleNamespace(id=ME)), ctx))
     assert not m.replies                                  # لا يبتلع صور المرفقات الطبية وغيرها
+
+
+def test_absent_button_records_notifies_and_counts(SL, monkeypatch):
+    from bot.handlers.user import user_attendance as ua
+    import config.settings as cs
+    monkeypatch.setattr(cs, "ADMIN_IDS", [900])
+    msgs = []
+
+    async def send_message(chat_id, text, **k):
+        msgs.append((chat_id, text))
+    ta.set_linked_name(ME, "علي")
+    ctx = SimpleNamespace(user_data={}, bot=SimpleNamespace(send_message=send_message))
+    today = ta.today_ist()
+
+    def press(data):
+        q = _Q(data)
+        asyncio.run(ua.on_callback(SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=ME),
+                                                   effective_message=q.message), ctx))
+        return q
+
+    q = press("att:ab:0")
+    assert ta.recorded_kind(ME, today) == "absent"
+    assert msgs and msgs[0][0] == 900 and "علي" in msgs[0][1]
+    assert [b.text for r in q.edits[-1][1].inline_keyboard for b in r][0] == "↩️ إلغاء غياب اليوم"
+    # الغياب المصرَّح يُحسب غياباً لا عذراً
+    assert ta.summarize(today, today, ["علي"])["علي"]["absent"] == 1
+    assert ta.daily_board(today)[0]["kind"] in ("absent", "none")
+    # التبديل إلى طوارئ ثم الإلغاء
+    press("att:abx:0")
+    assert ta.recorded_kind(ME, today) is None
+    ta.set_absent(ME, "علي", today)
+    assert ta.set_emergency(ME, "علي", today) == "ok" and ta.recorded_kind(ME, today) == "emergency"

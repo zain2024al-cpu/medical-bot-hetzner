@@ -54,12 +54,19 @@ def _md(s: str) -> str:
 # ── الشاشة الرئيسية ────────────────────────────────────────────────────────────
 
 def _home(tg_id: int) -> tuple[str, KB]:
-    """أزرار تفاعلية فقط (طلب المستخدم): 🚑 اليوم طوارئ — 🌴 طلب إجازة."""
-    emergency_today = ta.recorded_kind(tg_id, ta.today_ist()) == "emergency"
+    """أزرار تفاعلية فقط: 🚑 اليوم طوارئ — ❌ غائب اليوم — 🌴 طلب إجازة.
+    بعد التسجيل يتحوّل الزر نفسه إلى «↩️ إلغاء …» لتصحيح الخطأ."""
+    kind = ta.recorded_kind(tg_id, ta.today_ist())
     text = "🗓️ *حضوري*\n\nاختر:"
-    em = (B("↩️ إلغاء طوارئ اليوم", callback_data="att:emx:0") if emergency_today
-          else B("🚑 اليوم طوارئ", callback_data="att:em:0"))
-    return text, KB([[em], [B("🌴 طلب إجازة", callback_data="att:lv")]])
+    if kind == "emergency":
+        rows = [[B("↩️ إلغاء طوارئ اليوم", callback_data="att:emx:0")]]
+    elif kind == "absent":
+        rows = [[B("↩️ إلغاء غياب اليوم", callback_data="att:abx:0")]]
+    else:
+        rows = [[B("🚑 اليوم طوارئ", callback_data="att:em:0"),
+                 B("❌ غائب اليوم", callback_data="att:ab:0")]]
+    rows.append([B("🌴 طلب إجازة", callback_data="att:lv")])
+    return text, KB(rows)
 
 
 async def _go_home(update: Update, context) -> None:
@@ -276,7 +283,7 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     arg = parts[2] if len(parts) > 2 else ""
     tg_id = update.effective_user.id
     st = _st(context)
-    if action not in ("lvok", "cx", "em", "emok", "emx"):
+    if action not in ("lvok", "cx", "em", "emok", "emx", "ab", "abx"):
         try:
             await q.answer()
         except Exception:
@@ -327,6 +334,24 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await _go_home(update, context)
         return
 
+    if action in ("ab", "abx"):
+        day = ta.today_ist()
+        if action == "ab":
+            name = ta.linked_name(tg_id)
+            res = ta.set_absent(tg_id, name, day)
+            msg = {"ok": "❌ تم تسجيل غيابك اليوم وأُبلغت الإدارة.",
+                   "has_reports": "⚠️ لديك تقارير اليوم ⇒ يُحسب «عمل» تلقائياً.",
+                   "has_leave": "⚠️ اليوم مسجّل إجازة معتمدة.",
+                   "not_allowed": "⚠️ غير متاح."}.get(res)
+            await q.answer(msg, show_alert=True)
+            if res == "ok":
+                from bot.handlers.admin.admin_attendance import notify_admins_absence
+                await notify_admins_absence(context.bot, name or str(tg_id), day)
+        else:
+            ta.clear_day_mark(tg_id, day, "absent")
+            await q.answer("↩️ أُلغي تسجيل الغياب.")
+        await _go_home(update, context)
+        return
     if action == "lv":
         st.pop("start", None)
         await _ask_start(update, context)

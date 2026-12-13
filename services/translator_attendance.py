@@ -152,9 +152,11 @@ def can_mark_emergency(day: date) -> bool:
     return t - timedelta(days=EMERGENCY_BACKDATE_DAYS) <= day <= t
 
 
-def set_emergency(tg_id: int, name: str | None, day: date) -> str:
-    """ok | has_reports | has_leave | not_allowed"""
+def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
+    """يسجّل المترجم يومه «emergency» (طوارئ فقط) أو «absent» (غائب).
+    ok | has_reports | has_leave | not_allowed — والتبديل بينهما مسموح."""
     from db.models import TranslatorDayStatus
+    assert kind in ("emergency", "absent")
     if not can_mark_emergency(day):
         return "not_allowed"
     if reports_count_on(tg_id, day):
@@ -163,20 +165,34 @@ def set_emergency(tg_id: int, name: str | None, day: date) -> str:
         row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
         if row and row.kind == "leave":
             return "has_leave"
-        if not row:
-            s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name, day=day, kind="emergency"))
+        if row:
+            row.kind = kind
+        else:
+            s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name, day=day, kind=kind))
         s.commit()
     return "ok"
 
 
-def clear_emergency(tg_id: int, day: date) -> bool:
+def set_emergency(tg_id: int, name: str | None, day: date) -> str:
+    return set_day_mark(tg_id, name, day, "emergency")
+
+
+def set_absent(tg_id: int, name: str | None, day: date) -> str:
+    return set_day_mark(tg_id, name, day, "absent")
+
+
+def clear_day_mark(tg_id: int, day: date, kind: str) -> bool:
     from db.models import TranslatorDayStatus
     if not can_mark_emergency(day):
         return False
     with _SL()() as s:
-        n = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day, kind="emergency").delete()
+        n = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day, kind=kind).delete()
         s.commit()
     return bool(n)
+
+
+def clear_emergency(tg_id: int, day: date) -> bool:
+    return clear_day_mark(tg_id, day, "emergency")
 
 
 # ── الإجازات ───────────────────────────────────────────────────────────────────
@@ -361,7 +377,8 @@ def summarize(start: date, end: date, names: list[str] | None = None) -> dict[st
     out = {}
     for k in keys:
         w = work.get(k, set())
-        m = {d: kind for d, kind in marks.get(k, {}).items() if d not in w}
+        # «غائب» المصرَّح به ذاتياً يبقى غياباً — لا يُعذر اليوم كالطوارئ/الإجازة
+        m = {d: kind for d, kind in marks.get(k, {}).items() if d not in w and kind != "absent"}
         leave = {d for d, kind in m.items() if kind == "leave"}
         emer = {d for d, kind in m.items() if kind == "emergency"}
         begin = max(start, first.get(k, start))
