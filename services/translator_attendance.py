@@ -18,13 +18,17 @@ from datetime import date, datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
-# العطلة الأسبوعية — Monday=0 … Friday=4 … Sunday=6. الافتراضي: الجمعة.
-# تُغيَّر من config.env:  ATTENDANCE_OFF_DAYS=fri   أو  sun   أو  fri,sun   أو  none
+# العطلة الأسبوعية الرسمية — Monday=0 … Sunday=6. الافتراضي: **الأحد** (طلب الإدارة).
+#   • من ينزل يوم الأحد يغطي ⇒ تقريره يُحسب «عمل» عادياً (والطوارئ تُحسب أيضاً).
+#   • الأحد بلا شيء ⇒ «عطلة» لا غياب.
+#   • باقي الأيام: المترجم ملزم بتقرير أو طوارئ أو إجازة، وإلا يُقيَّد غياباً.
+#   • العطل الرسمية الحكومية (غير الأحد): يضغط المترجم «🚑 اليوم طوارئ».
+# تُغيَّر من config.env:  ATTENDANCE_OFF_DAYS=sun   أو  fri   أو  fri,sun   أو  none
 _DAY_KEYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 
 
 def weekly_off_days() -> set[int]:
-    raw = (os.getenv("ATTENDANCE_OFF_DAYS") or "fri").strip().lower()
+    raw = (os.getenv("ATTENDANCE_OFF_DAYS") or "sun").strip().lower()
     if raw in ("", "none", "0"):
         return set()
     return {_DAY_KEYS[k.strip()[:3]] for k in raw.split(",") if k.strip()[:3] in _DAY_KEYS}

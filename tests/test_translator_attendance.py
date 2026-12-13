@@ -363,3 +363,19 @@ def test_absent_button_records_notifies_and_counts(SL, monkeypatch):
     assert ta.recorded_kind(ME, today) is None
     ta.set_absent(ME, "علي", today)
     assert ta.set_emergency(ME, "علي", today) == "ok" and ta.recorded_kind(ME, today) == "emergency"
+
+
+def test_sunday_is_default_off_and_sunday_cover_counts_as_work(SL, monkeypatch):
+    monkeypatch.delenv("ATTENDANCE_OFF_DAYS", raising=False)
+    assert ta.weekly_off_days() == {6}
+    sun = MON + timedelta(days=6)                      # الأحد 13
+    sat = MON + timedelta(days=5)
+    ta.set_linked_name(ME, "علي")
+    _report(SL, MON - timedelta(days=7), name="علي")   # نشاط سابق (لا غياب قبل أول نشاط)
+    _report(SL, sun, name="علي")                       # نزل الأحد يغطي
+    a = ta.summarize(sat, sun, ["علي"])["علي"]
+    # السبت بلا شيء ⇒ غياب • الأحد بتقرير ⇒ عمل (لا يُحسب عطلة)
+    assert (a["work"], a["absent"], a["off"]) == (1, 1, 0)
+    # أحد بلا تقرير ⇒ عطلة لا غياب
+    b = ta.summarize(MON - timedelta(days=1), MON - timedelta(days=1), ["علي"])
+    assert (b["علي"]["absent"], b["علي"]["off"]) == (0, 1)
