@@ -28,7 +28,6 @@ RESCHEDULE_CAUSES = [
     ("doctor",     "👨‍⚕️ الطبيب غير موجود"),
     ("patient",    "🧍 المريض لم ينزل / لم يتجاوب"),
     ("translator", "⏰ تأخير من المترجم"),
-    ("other",      "✍️ سبب آخر"),
 ]
 _CAUSE_LABEL = dict(RESCHEDULE_CAUSES)
 
@@ -92,18 +91,14 @@ async def handle_reschedule_cause(update: Update, context: ContextTypes.DEFAULT_
         return APP_RESCHEDULE_RETURN_DATE
     if key not in _CAUSE_LABEL:
         return APP_RESCHEDULE_REASON
-    rt["app_reschedule_cause"] = cause_text(_CAUSE_LABEL[key]) if key != "other" else ""
-    if key == "other":
-        msg = "✍️ **سبب آخر**\n\nاكتب سبب تأجيل الموعد:"
-        kb = _nav_buttons(show_back=True)
-    else:
-        msg = (f"✅ **السبب:** {_CAUSE_LABEL[key]}\n\n"
-               f"📝 اكتب تفاصيل إضافية إن وُجدت، أو اضغط «تخطي»:")
-        kb = InlineKeyboardMarkup([
-            [InlineKeyboardButton("⏭️ تخطي", callback_data="resch_cause:skip")],
-            [InlineKeyboardButton("🔙 تغيير السبب", callback_data="resch_cause:change"),
-             InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel")],
-        ])
+    rt["app_reschedule_cause"] = cause_text(_CAUSE_LABEL[key])
+    msg = (f"✅ **السبب:** {_CAUSE_LABEL[key]}\n\n"
+           f"📝 اكتب تفاصيل إضافية إن وُجدت، أو اضغط «تخطي»:")
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton("⏭️ تخطي", callback_data="resch_cause:skip")],
+        [InlineKeyboardButton("🔙 تغيير السبب", callback_data="resch_cause:change"),
+         InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel")],
+    ])
     await query.edit_message_text(msg, reply_markup=kb, parse_mode="Markdown")
     return APP_RESCHEDULE_REASON
 

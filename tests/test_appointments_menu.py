@@ -69,8 +69,8 @@ def test_reschedule_start_shows_cause_buttons():
     st = _run(ar.start_appointment_reschedule_flow(m, ctx))
     assert st == APP_RESCHEDULE_REASON
     cbs = _cbs(m.sent[0][1])
-    assert {"resch_cause:doctor", "resch_cause:patient", "resch_cause:translator",
-            "resch_cause:other"} <= set(cbs)
+    assert {"resch_cause:doctor", "resch_cause:patient", "resch_cause:translator"} <= set(cbs)
+    assert "resch_cause:other" not in cbs
 
 
 def test_cause_then_skip_goes_to_calendar(monkeypatch):
@@ -102,17 +102,12 @@ def test_cause_with_details_and_typing_before_choice(monkeypatch):
     assert ctx.user_data["report_tmp"]["app_reschedule_reason"] == "المريض لم ينزل / لم يتجاوب — لم يرد على الاتصال"
 
 
-def test_other_cause_requires_text(monkeypatch):
-    async def fake_cal(message, context):
-        pass
-    monkeypatch.setattr(ar, "_show_reschedule_calendar", fake_cal)
+def test_unknown_cause_key_ignored():
     ctx = _ctx("تأجيل موعد")
     _run(ar.start_appointment_reschedule_flow(Msg(), ctx))
     q = Query("resch_cause:other")
-    _run(ar.handle_reschedule_cause(SimpleNamespace(callback_query=q), ctx))
-    assert "resch_cause:skip" not in _cbs(q.edits[-1][1])
-    _run(ar.handle_app_reschedule_reason(SimpleNamespace(message=Msg("ظرف طارئ في المستشفى")), ctx))
-    assert ctx.user_data["report_tmp"]["app_reschedule_reason"] == "ظرف طارئ في المستشفى"
+    assert _run(ar.handle_reschedule_cause(SimpleNamespace(callback_query=q), ctx)) == APP_RESCHEDULE_REASON
+    assert not q.edits and "app_reschedule_cause" not in ctx.user_data["report_tmp"]
 
 
 def test_booking_flow_text_purpose_and_skips_return_reason(monkeypatch):
