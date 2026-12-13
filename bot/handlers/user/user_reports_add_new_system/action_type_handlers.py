@@ -119,6 +119,11 @@ def _get_action_routing():
             "flow": start_reschedule_flow,
             "pre_process": None
         },
+        "حجز موعد": {
+            "state": APP_RESCHEDULE_REASON,
+            "flow": start_reschedule_flow,
+            "pre_process": None
+        },
         "جلسة إشعاعي": {
             "state": RADIATION_THERAPY_TYPE,
             "flow": start_radiation_therapy_flow,
@@ -176,6 +181,11 @@ ACTION_CATEGORIES = [
         ("متابعة في الرقود",      "🏥", "متابعة في الرقود"),
         ("خروج من المستشفى",      "✅", "خروج من المستشفى"),
     ]),
+    # 📅 المواعيد — «تأجيل موعد» (سبب بزر) و«حجز موعد» على نفس المسار
+    ("appointments", "📅 المواعيد", [
+        ("تأجيل موعد",            "🔁", "تأجيل موعد"),
+        ("حجز موعد",              "🗓️", "حجز موعد"),
+    ]),
 ]
 
 # ✅ "💉 جلسات العلاج" — تصنيف مُتشعِّب على مستويين: يفتح على قسمين
@@ -198,7 +208,6 @@ _TOP_LEVEL_ACTIONS = [
     ("طوارئ",                    "🚨"),
     ("أشعة وفحوصات",             "📷"),
     ("المناظير",                 "🔬"),
-    ("تأجيل موعد",               "📅"),
     ("علاج طبيعي وإعادة تأهيل",   "🏃"),
 ]
 
@@ -241,7 +250,14 @@ def _build_action_type_keyboard(page=0, city=None):
         idx = idx_map.get(action_name)
         if idx is None:
             continue
-        row.append(InlineKeyboardButton(f"{icon} {action_name}", callback_data=f"action_idx:{idx}"))
+        btn = InlineKeyboardButton(f"{icon} {action_name}", callback_data=f"action_idx:{idx}")
+        if len(action_name) > 14:              # تسمية طويلة ⇒ صف مستقل
+            if row:
+                keyboard.append(row)
+                row = []
+            keyboard.append([btn])
+            continue
+        row.append(btn)
         if len(row) == 2:
             keyboard.append(row)
             row = []
@@ -535,6 +551,7 @@ async def handle_action_type_choice(update: Update, context: ContextTypes.DEFAUL
             "خروج من المستشفى": "discharge",
             "أشعة وفحوصات": "radiology",
             "تأجيل موعد": "appointment_reschedule",
+            "حجز موعد": "appointment_reschedule",
             "جلسة إشعاعي": "radiation_therapy",
             "المناظير": "endoscopy",
             "العلاج الكيماوي": "treatment_chemo",

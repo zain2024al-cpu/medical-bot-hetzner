@@ -20,48 +20,149 @@ logger = logging.getLogger(__name__)
 TIMEZONE = 'Asia/Kolkata'
 
 
+RESCHEDULE_ACTION = "تأجيل موعد"
+BOOKING_ACTION = "حجز موعد"
+
+# 📅 سبب التأجيل — اختيار بزر (يُحصى لاحقاً) + تفاصيل اختيارية
+RESCHEDULE_CAUSES = [
+    ("doctor",     "👨‍⚕️ الطبيب غير موجود"),
+    ("patient",    "🧍 المريض لم ينزل / لم يتجاوب"),
+    ("translator", "⏰ تأخير من المترجم"),
+    ("other",      "✍️ سبب آخر"),
+]
+_CAUSE_LABEL = dict(RESCHEDULE_CAUSES)
+
+
+def cause_text(label: str) -> str:
+    """التسمية بلا الإيموجي في أولها (للحفظ والنشر)."""
+    return label.split(" ", 1)[1] if " " in label else label
+
+
+def is_booking(context) -> bool:
+    return (context.user_data.get("report_tmp") or {}).get("medical_action") == BOOKING_ACTION
+
+
+def reason_prompt(context):
+    """(النص، الأزرار) لخطوة السبب — تُستعمل عند البدء وعند الرجوع (🔙)."""
+    if is_booking(context):
+        return ("🗓️ **حجز موعد**\n\n📝 ما سبب/غرض الموعد؟\n"
+                "(مثال: مراجعة، فحوصات، استشارة، استلام نتائج…)",
+                _nav_buttons(show_back=True))
+    rows = [[InlineKeyboardButton(lbl, callback_data=f"resch_cause:{key}")]
+            for key, lbl in RESCHEDULE_CAUSES]
+    rows.append([InlineKeyboardButton("🔙 رجوع", callback_data="nav:back"),
+                 InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel")])
+    return ("🔁 **تأجيل موعد**\n\n❓ ما سبب تأجيل الموعد؟", InlineKeyboardMarkup(rows))
+
+
 async def start_appointment_reschedule_flow(message, context):
-    """بدء مسار تأجيل موعد"""
-    context.user_data.setdefault("report_tmp", {})["medical_action"] = "تأجيل موعد"
-    context.user_data["report_tmp"]["current_flow"] = "appointment_reschedule"
+    """بدء مسار المواعيد: «تأجيل موعد» (سبب بزر) أو «حجز موعد» (غرض نصّي).
+    كلاهما على نفس flow_type=appointment_reschedule — يختلفان بـ medical_action."""
+    rt = context.user_data.setdefault("report_tmp", {})
+    if rt.get("medical_action") != BOOKING_ACTION:
+        rt["medical_action"] = RESCHEDULE_ACTION
+    rt["current_flow"] = "appointment_reschedule"
+    # بدء جديد (قد يكون تبديلاً بين تأجيل/حجز بنفس flow_type فلا تمسحها
+    # آلية _STALE_CONTENT_KEYS) ⇒ لا نُبقي سبباً من المحاولة السابقة.
+    for k in ("app_reschedule_cause", "app_reschedule_reason", "app_reschedule_return_reason"):
+        rt.pop(k, None)
     context.user_data['_conversation_state'] = APP_RESCHEDULE_REASON
 
-    await message.reply_text(
-        "📅 **تأجيل موعد**\n\n"
-        "يرجى إدخال سبب تأجيل الموعد:",
-        reply_markup=_nav_buttons(show_back=True),
-        parse_mode="Markdown"
-    )
+    text, kb = reason_prompt(context)
+    await message.reply_text(text, reply_markup=kb, parse_mode="Markdown")
+    return APP_RESCHEDULE_REASON
 
+
+async def handle_reschedule_cause(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """اختيار سبب التأجيل بزر ⇒ تفاصيل اختيارية (أو إلزامية لـ «سبب آخر»)."""
+    query = update.callback_query
+    await query.answer()
+    key = query.data.split(":", 1)[1]
+    rt = context.user_data.setdefault("report_tmp", {})
+    if key == "skip":
+        cause = rt.get("app_reschedule_cause")
+        if not cause:
+            text, kb = reason_prompt(context)
+            await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
+            return APP_RESCHEDULE_REASON
+        rt["app_reschedule_reason"] = cause
+        await query.edit_message_text(f"✅ **سبب التأجيل:** {cause}", parse_mode="Markdown")
+        await _show_reschedule_calendar(query.message, context)
+        context.user_data['_conversation_state'] = APP_RESCHEDULE_RETURN_DATE
+        return APP_RESCHEDULE_RETURN_DATE
+    if key not in _CAUSE_LABEL:
+        return APP_RESCHEDULE_REASON
+    rt["app_reschedule_cause"] = cause_text(_CAUSE_LABEL[key]) if key != "other" else ""
+    if key == "other":
+        msg = "✍️ **سبب آخر**\n\nاكتب سبب تأجيل الموعد:"
+        kb = _nav_buttons(show_back=True)
+    else:
+        msg = (f"✅ **السبب:** {_CAUSE_LABEL[key]}\n\n"
+               f"📝 اكتب تفاصيل إضافية إن وُجدت، أو اضغط «تخطي»:")
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton("⏭️ تخطي", callback_data="resch_cause:skip")],
+            [InlineKeyboardButton("🔙 تغيير السبب", callback_data="resch_cause:change"),
+             InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel")],
+        ])
+    await query.edit_message_text(msg, reply_markup=kb, parse_mode="Markdown")
+    return APP_RESCHEDULE_REASON
+
+
+async def handle_reschedule_cause_change(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    context.user_data.setdefault("report_tmp", {}).pop("app_reschedule_cause", None)
+    text, kb = reason_prompt(context)
+    await query.edit_message_text(text, reply_markup=kb, parse_mode="Markdown")
     return APP_RESCHEDULE_REASON
 
 
 async def handle_app_reschedule_reason(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """معالج سبب تأجيل الموعد"""
+    """نص في خطوة السبب: غرض الحجز، أو تفاصيل/سبب التأجيل."""
     text = update.message.text.strip()
-    valid, msg = validate_text_input(text, min_length=3)
+    rt = context.user_data.setdefault("report_tmp", {})
+    booking = is_booking(context)
+    cause = rt.get("app_reschedule_cause")
 
+    # تأجيل بلا اختيار سبب بعد ⇒ أعِد عرض الأزرار (السبب بالزر أولاً)
+    if not booking and cause is None:
+        t, kb = reason_prompt(context)
+        await update.message.reply_text("⚠️ اختر السبب من الأزرار أولاً:\n\n" + t,
+                                        reply_markup=kb, parse_mode="Markdown")
+        return APP_RESCHEDULE_REASON
+
+    valid, msg = validate_text_input(text, min_length=3)
     if not valid:
         await update.message.reply_text(
             f"⚠️ **خطأ: {msg}**\n\n"
-            f"يرجى إدخال سبب تأجيل الموعد:",
+            + ("يرجى إدخال سبب/غرض الموعد:" if booking else "يرجى إدخال السبب:"),
             reply_markup=_nav_buttons(show_back=True),
             parse_mode="Markdown"
         )
         return APP_RESCHEDULE_REASON
 
-    context.user_data.setdefault("report_tmp", {})
-    context.user_data["report_tmp"]["app_reschedule_reason"] = text
-    context.user_data["report_tmp"]["current_flow"] = "appointment_reschedule"
-    context.user_data["report_tmp"]["medical_action"] = "تأجيل موعد"
+    reason = text if (booking or not cause) else f"{cause} — {text}"
+    rt["app_reschedule_reason"] = reason
+    rt["current_flow"] = "appointment_reschedule"
+    rt["medical_action"] = BOOKING_ACTION if booking else RESCHEDULE_ACTION
 
-    logger.info(f"💾 تم حفظ app_reschedule_reason: {text}")
+    logger.info(f"💾 تم حفظ app_reschedule_reason: {reason}")
 
     await update.message.reply_text("✅ تم الحفظ")
     await _show_reschedule_calendar(update.message, context)
 
     context.user_data['_conversation_state'] = APP_RESCHEDULE_RETURN_DATE
     return APP_RESCHEDULE_RETURN_DATE
+
+
+async def finish_booking_after_time(message, context):
+    """حجز موعد: بعد التاريخ والوقت لا توجد خطوة «سبب العودة» (الغرض أُدخل
+    أولاً) ⇒ مباشرة لاختيار المترجم."""
+    rt = context.user_data.setdefault("report_tmp", {})
+    rt.setdefault("app_reschedule_return_reason", "")
+    await show_translator_selection(message, context, "appointment_reschedule")
+    context.user_data['_conversation_state'] = APP_RESCHEDULE_TRANSLATOR
+    return APP_RESCHEDULE_TRANSLATOR
 
 
 async def _show_reschedule_calendar(message, context, year=None, month=None):
@@ -111,7 +212,8 @@ async def _show_reschedule_calendar(message, context, year=None, month=None):
         InlineKeyboardButton("❌ إلغاء", callback_data="nav:cancel"),
     ])
 
-    text = f"📅 **تاريخ العودة**\n\n{MONTH_NAMES_AR.get(month, str(month))} {year}\n\nاختر التاريخ من التقويم:"
+    title = "📅 **تاريخ الموعد**" if is_booking(context) else "📅 **تاريخ الموعد الجديد**"
+    text = f"{title}\n\n{MONTH_NAMES_AR.get(month, str(month))} {year}\n\nاختر التاريخ من التقويم:"
     await message.reply_text(
         text,
         reply_markup=InlineKeyboardMarkup(keyboard),
@@ -223,6 +325,14 @@ __all__ = [
     'handle_reschedule_calendar_nav',
     'handle_reschedule_calendar_day',
     'handle_app_reschedule_return_reason',
+    'handle_reschedule_cause',
+    'handle_reschedule_cause_change',
+    'finish_booking_after_time',
+    'reason_prompt',
+    'is_booking',
+    'RESCHEDULE_ACTION',
+    'BOOKING_ACTION',
+    'RESCHEDULE_CAUSES',
 ]
 
 

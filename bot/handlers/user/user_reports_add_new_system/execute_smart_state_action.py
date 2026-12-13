@@ -529,11 +529,10 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
             return target_step
 
         elif 'RESCHEDULE_REASON' in step_name:
-            await update.callback_query.edit_message_text(
-                "📝 **سبب تأجيل الموعد**\n\nيرجى إدخال سبب تأجيل الموعد:",
-                reply_markup=_nav_buttons(show_back=True),
-                parse_mode="Markdown"
-            )
+            from .flows.app_reschedule import reason_prompt
+            context.user_data.setdefault("report_tmp", {}).pop("app_reschedule_cause", None)
+            _txt, _kb = reason_prompt(context)
+            await update.callback_query.edit_message_text(_txt, reply_markup=_kb, parse_mode="Markdown")
             return target_step
 
         elif 'SUCCESS_RATE' in step_name:

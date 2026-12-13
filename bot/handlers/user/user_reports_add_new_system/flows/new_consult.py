@@ -701,6 +701,12 @@ async def handle_new_consult_followup_time_hour(update: Update, context: Context
         else:
             next_state = NEW_CONSULT_FOLLOWUP_REASON
 
+        # 🗓️ «حجز موعد»: الغرض أُدخل في أول خطوة ⇒ لا «سبب العودة»، مباشرة للمترجم
+        if current_flow == "appointment_reschedule" and \
+                context.user_data.get("report_tmp", {}).get("medical_action") == "حجز موعد":
+            from .app_reschedule import finish_booking_after_time
+            return await finish_booking_after_time(query.message, context)
+
         # الانتقال إلى خطوة سبب العودة
         await query.message.reply_text(
             "✅ تم الحفظ\n\n"
@@ -829,6 +835,12 @@ async def handle_new_consult_followup_time_minute(update: Update, context: Conte
         else:
             next_state = NEW_CONSULT_FOLLOWUP_REASON
 
+        # 🗓️ «حجز موعد»: الغرض أُدخل في أول خطوة ⇒ لا «سبب العودة»، مباشرة للمترجم
+        if current_flow == "appointment_reschedule" and \
+                context.user_data.get("report_tmp", {}).get("medical_action") == "حجز موعد":
+            from .app_reschedule import finish_booking_after_time
+            return await finish_booking_after_time(query.message, context)
+
         # الانتقال إلى خطوة سبب العودة
         await query.message.reply_text(
             "✍️ **سبب العودة**\n\n"
@@ -928,6 +940,12 @@ async def handle_new_consult_followup_time_skip(update: Update, context: Context
             next_state = TRANSPLANT_FOLLOWUP_REASON
         else:
             next_state = NEW_CONSULT_FOLLOWUP_REASON
+
+        # 🗓️ «حجز موعد»: الغرض أُدخل في أول خطوة ⇒ لا «سبب العودة»، مباشرة للمترجم
+        if current_flow == "appointment_reschedule" and \
+                context.user_data.get("report_tmp", {}).get("medical_action") == "حجز موعد":
+            from .app_reschedule import finish_booking_after_time
+            return await finish_booking_after_time(query.message, context)
 
         # الانتقال إلى خطوة سبب العودة
         await query.message.reply_text(

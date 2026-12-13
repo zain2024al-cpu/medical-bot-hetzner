@@ -268,6 +268,8 @@ from .flows.app_reschedule import (
     handle_app_reschedule_return_reason,
     handle_reschedule_calendar_nav,
     handle_reschedule_calendar_day,
+    handle_reschedule_cause,
+    handle_reschedule_cause_change,
 )
 from .flows.radiology import (
     handle_radiology_type,
@@ -1148,8 +1150,11 @@ def register(app):
             DISCHARGE_CONFIRM:    _confirm_state_handlers(sh, route_sel, route_inp),
             # ── APP RESCHEDULE ────────────────────────────────────────────────
             APP_RESCHEDULE_REASON: [
+                CallbackQueryHandler(_tracked(handle_reschedule_cause_change, APP_RESCHEDULE_REASON), pattern="^resch_cause:change$"),
+                CallbackQueryHandler(_tracked(handle_reschedule_cause, APP_RESCHEDULE_REASON),        pattern="^resch_cause:"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(sh['handle_app_reschedule_reason'], APP_RESCHEDULE_REASON)),
                 CallbackQueryHandler(sh['handle_smart_back_navigation'], pattern="^nav:back$"),
+                CallbackQueryHandler(handle_cancel_navigation,           pattern="^nav:cancel$"),
             ],
             APP_RESCHEDULE_RETURN_DATE: [
                 CallbackQueryHandler(_tracked(sh['handle_reschedule_calendar_nav'], APP_RESCHEDULE_RETURN_DATE),          pattern="^reschedule_cal_nav:"),

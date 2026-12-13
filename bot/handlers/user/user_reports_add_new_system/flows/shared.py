@@ -1923,6 +1923,9 @@ async def save_report_to_database(query, context, flow_type):
         # ✅ تصحيح: استخدام action_names بناءً على flow_type كأولوية
         # لتجنب مشكلة عرض "استشارة جديدة" لمسارات أخرى
         expected_action = action_names.get(flow_type)
+        # 🗓️ «حجز موعد» يشارك «تأجيل موعد» نفس flow_type — يُحفَظ باسمه
+        if flow_type == "appointment_reschedule" and medical_action_from_data == "حجز موعد":
+            expected_action = "حجز موعد"
         if expected_action:
             # ✅ إذا كان flow_type معروفاً، استخدام الاسم الصحيح دائماً
             final_medical_action = expected_action
@@ -2003,13 +2006,16 @@ async def save_report_to_database(query, context, flow_type):
             app_reschedule_return_reason = data.get("app_reschedule_return_reason", "")
             return_date = data.get("app_reschedule_return_date") or data.get("followup_date")
             complaint_text = ""
-            decision_text = f"سبب تأجيل الموعد: {app_reschedule_reason}"
+            _booking = data.get("medical_action") == "حجز موعد"
+            decision_text = (f"سبب الموعد: {app_reschedule_reason}" if _booking
+                             else f"سبب تأجيل الموعد: {app_reschedule_reason}")
             if return_date:
                 if hasattr(return_date, 'strftime'):
                     date_str = return_date.strftime('%Y-%m-%d')
                 else:
                     date_str = str(return_date)
-                decision_text += f"\n\nتاريخ العودة الجديد: {date_str}"
+                decision_text += (f"\n\nتاريخ الموعد: {date_str}" if _booking
+                                  else f"\n\nتاريخ العودة الجديد: {date_str}")
             if app_reschedule_return_reason:
                 decision_text += f"\n\nسبب العودة: {app_reschedule_return_reason}"
         elif flow_type in ("treatment_chemo", "treatment_targeted", "treatment_immuno", "treatment_dialysis", "treatment_combined"):

@@ -216,11 +216,17 @@ REPORT_FIELD_REGISTRY["rehab_physical_short"] = REPORT_FIELD_REGISTRY["rehab_phy
 # ✅ "app_reschedule" مفتاح flow_type بديل يظهر في بعض نقاط الكود القديمة
 # لنفس "appointment_reschedule" — يُبقى مرادفاً لتفادي كسر أي استدعاء قديم.
 REPORT_FIELD_REGISTRY["app_reschedule"] = REPORT_FIELD_REGISTRY["appointment_reschedule"]
+# 🗓️ «حجز موعد» — نفس حقول التأجيل بتسميات الحجز (لا «سبب العودة»)
+REPORT_FIELD_REGISTRY["appointment_booking"] = [
+    _f("app_reschedule_reason", "📝 سبب الموعد"),
+    _f("app_reschedule_return_date", "🗓️ الموعد المحجوز", is_date=True),
+    _TRANSLATOR,
+]
 
 # ✅ مفاتيح مرادفة فقط (تشير لنفس قائمة حقول نوع آخر) — لا تُحسَب كـ
 # "flow_type حي" مستقل بذاته يمكن أن يظهر فعلياً في report_tmp["current_flow"]
 # أثناء محادثة نشطة (القيمة الحية تكون دائماً الاسم الأساسي).
-_ALIAS_FLOW_TYPES = frozenset({"rehab_physical_short", "app_reschedule"})
+_ALIAS_FLOW_TYPES = frozenset({"rehab_physical_short", "app_reschedule", "appointment_booking"})
 
 
 def get_fields_for_flow_type(flow_type: str) -> list[FieldDef]:
@@ -307,6 +313,7 @@ def resolve_flow_type_from_medical_action(medical_action: str) -> str:
         "خروج من المستشفى": "discharge",
         "خروج": "discharge",
         "تأجيل موعد": "appointment_reschedule",
+        "حجز موعد": "appointment_booking",
         "أشعة وفحوصات": "radiology",
         "أجهزة تعويضية": "rehab_device",
         "جلسة إشعاعي": "radiation_therapy",

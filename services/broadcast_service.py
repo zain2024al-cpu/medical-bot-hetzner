@@ -819,7 +819,7 @@ def format_report_message(data: dict) -> str:
     # ✅ معالجة خاصة لكل نوع إجراء
     medical_action = data.get('medical_action', '')
     
-    if medical_action == 'تأجيل موعد':
+    if medical_action in ('تأجيل موعد', 'حجز موعد'):
         lines.extend(_build_appointment_reschedule_fields(data))
         lines.append("")
         lines.append("━━━━━━━━━━━━━━━━━━━━")
@@ -902,7 +902,7 @@ def format_report_message(data: dict) -> str:
         lines.extend(_build_general_fields(data))
 
     # ✅ موعد العودة وسبب العودة (للمسارات العامة)
-    if medical_action not in ['تأجيل موعد', 'استشارة مع قرار عملية', 'أشعة وفحوصات', 'استشارة أخيرة', 'جلسة إشعاعي']:
+    if medical_action not in ['تأجيل موعد', 'حجز موعد', 'استشارة مع قرار عملية', 'أشعة وفحوصات', 'استشارة أخيرة', 'جلسة إشعاعي']:
         lines.extend(_build_followup_fields(data))
 
     # ✅ خط فاصل نهائي
@@ -1026,16 +1026,19 @@ def _build_appointment_reschedule_fields(data: dict) -> list:
                     extracted_reason = extracted_reason.split('\n')[0].strip()
                 app_reschedule_reason = extracted_reason
     
+    booking = data.get('medical_action') == 'حجز موعد'
     if app_reschedule_reason and str(app_reschedule_reason).strip():
-        lines.append(f"📅 **سبب تأجيل الموعد:** {str(app_reschedule_reason).strip()}")
+        label = "📝 **سبب الموعد:**" if booking else "📅 **سبب تأجيل الموعد:**"
+        lines.append(f"{label} {str(app_reschedule_reason).strip()}")
         lines.append("")
     
-    # موعد العودة
+    # موعد العودة / الموعد المحجوز
     return_date = data.get('app_reschedule_return_date') or data.get('followup_date')
     if return_date and return_date != 'لا يوجد':
         date_str = _format_followup_date(return_date, data.get('followup_time'))
         if date_str:
-            lines.append(f"📅🕐 **موعد العودة:** {date_str}")
+            label = "🗓️🕐 **الموعد المحجوز:**" if booking else "📅🕐 **موعد العودة:**"
+            lines.append(f"{label} {date_str}")
             lines.append("")
     
     # سبب العودة
@@ -1448,7 +1451,7 @@ def _build_general_fields(data: dict) -> list:
     ]
     flows_without_decision = [
         'عملية', 'علاج طبيعي', 'علاج طبيعي وإعادة تأهيل', 'أجهزة تعويضية', 'ترقيد',
-        'خروج من المستشفى', 'أشعة وفحوصات', 'تأجيل موعد'
+        'خروج من المستشفى', 'أشعة وفحوصات', 'تأجيل موعد', 'حجز موعد'
     ]
 
     # ✅ التحقق من نوع الإجراء قبل عرض قرار الطبيب

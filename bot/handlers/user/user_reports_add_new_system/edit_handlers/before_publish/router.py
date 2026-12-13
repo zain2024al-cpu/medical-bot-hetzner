@@ -481,6 +481,7 @@ async def route_edit_field_input(update: Update, context: ContextTypes.DEFAULT_T
                     "استشارة أخيرة": "final_consult",
                     "أشعة وفحوصات": "radiology",
                     "تأجيل موعد": "appointment_reschedule",
+                    "حجز موعد": "appointment_reschedule",
                     "علاج طبيعي وإعادة تأهيل": "rehab_physical",
                     "جلسة إشعاعي": "radiation_therapy"
                 }
