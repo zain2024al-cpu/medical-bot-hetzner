@@ -174,7 +174,7 @@ def _compute_rating(stats_results):
 
 
 def _attach_attendance(results, start, end):
-    """🗓️ يضيف لكل مترجم: أيام الطوارئ والإجازة والغياب من نظام «حضوري».
+    """🗓️ يضيف لكل مترجم: أيام الطوارئ والإجازة والغياب من نظام «الدوام».
     المطابقة بالاسم الموحَّد (نفس اسم المترجم في التقارير). لا يُسقط التقييم
     أبداً — عند أي خطأ تبقى القيم صفرية مع has_attendance=False."""
     from datetime import date as _date
@@ -884,7 +884,7 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
         ]))
         story.append(_perf)
         story.append(Spacer(1, 6))
-        # 🗓️ الحضور: عمل / طوارئ / إجازة / غياب (من «حضوري»)
+        # 🗓️ الحضور: عمل / طوارئ / إجازة / غياب (من «الدوام»)
         _att = Table([[r("غياب"), r("إجازة"), r("طوارئ فقط"), r("أيام العمل")],
                       [str(item.get("absent_days", 0)), str(item.get("leave_days", 0)),
                        str(item.get("emergency_days", 0)), str(item.get("work_days", 0))]],
@@ -2231,7 +2231,7 @@ async def handle_format(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
             # إضافة التقييم فوق الإحصائيات
             results = _compute_rating(raw_stats)
-            # 🗓️ أيام الطوارئ/الإجازة/الغياب من «حضوري»
+            # 🗓️ أيام الطوارئ/الإجازة/الغياب من «الدوام»
             if (period_type in ("day", "custom")) and start_date and end_date:
                 _att_s, _att_e = start_date, end_date
             else:

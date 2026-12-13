@@ -1,4 +1,4 @@
-"""🗓️ حضوري — شاشة المترجم لحالته اليومية (طوارئ) وطلبات الإجازة.
+"""🗓️ الدوام — شاشة المترجم لحالته اليومية (طوارئ) وطلبات الإجازة.
 
 «✅ عمل» لا يحتاج زراً: أي تقرير يُنزله المترجم يسجّل يومه عملاً تلقائياً.
 «❌ غياب» يُحسب تلقائياً أو تسجّله الإدارة (لا زر له عند المترجم).
@@ -21,7 +21,8 @@ from services import translator_attendance as ta
 
 logger = logging.getLogger(__name__)
 
-MENU_BUTTON = "🗓️ حضوري"
+MENU_BUTTON = "🗓️ الدوام"
+OLD_MENU_BUTTON = "🗓️ حضوري"   # لوحات أزرار قديمة على أجهزة المترجمين
 _KEY = "_att"                 # حالة التدفق في user_data
 _TIMEOUT = 20 * 60
 _NAMES_PER_PAGE = 10
@@ -59,11 +60,11 @@ def _home(tg_id: int) -> tuple[str, KB]:
     بعد التسجيل يتحوّل زر الطوارئ إلى «↩️ إلغاء …» لتصحيح الخطأ.
     ❌ الغياب تسجّله الإدارة فقط ⇒ يُعرض للمترجم بلا إلغاء."""
     kind = ta.recorded_kind(tg_id, ta.today_ist())
-    text = "🗓️ *حضوري*\n\nاختر:"
+    text = "🗓️ *الدوام*\n\nاختر:"
     if kind == "emergency":
         rows = [[B("↩️ إلغاء طوارئ اليوم", callback_data="att:emx:0")]]
     elif kind == "absent":
-        text = "🗓️ *حضوري*\n\n❌ اليوم مسجّل *غياب* من الإدارة.\nللاستفسار تواصل مع الإدارة."
+        text = "🗓️ *الدوام*\n\n❌ اليوم مسجّل *غياب* من الإدارة.\nللاستفسار تواصل مع الإدارة."
         rows = []
     else:
         rows = [[B("🚑 اليوم طوارئ", callback_data="att:em:0")]]
@@ -480,7 +481,7 @@ async def on_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def register(app) -> None:
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(rf"^{MENU_BUTTON}$"), entry),
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(rf"^(?:{MENU_BUTTON}|{OLD_MENU_BUTTON})$"), entry),
                     group=-1)
     app.add_handler(CallbackQueryHandler(on_callback, pattern=r"^att:"), group=-4)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.TEXT & ~filters.COMMAND, on_text),

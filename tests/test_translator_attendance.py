@@ -1,4 +1,4 @@
-"""🗓️ حضور المترجمين: عمل/طوارئ/إجازة/غياب + الاعتماد + التقييم + التنبيهات."""
+"""🗓️ دوام المترجمين: عمل/طوارئ/إجازة/غياب + الاعتماد + التقييم + التنبيهات."""
 import asyncio
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace

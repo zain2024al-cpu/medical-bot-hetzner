@@ -160,7 +160,7 @@ def register_all_handlers(app):
     from bot.handlers.user.user_medical_attachments import register as register_medical_attachments
     register_medical_attachments(app)
 
-    # 🗓️ حضوري (المترجم) + حضور المترجمين والإجازات (الأدمن)
+    # 🗓️ الدوام (المترجم) + دوام المترجمين والإجازات (الأدمن)
     from bot.handlers.user.user_attendance import register as register_user_attendance
     from bot.handlers.admin.admin_attendance import register as register_admin_attendance
     register_user_attendance(app)

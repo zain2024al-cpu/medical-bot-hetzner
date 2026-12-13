@@ -1,4 +1,4 @@
-"""🗓️ حضور المترجمين — جانب الأدمن.
+"""🗓️ دوام المترجمين — جانب الأدمن.
 
 • إشعار فوري لكل أدمن عند طلب إجازة جديد + أزرار ✅ اعتماد / ❌ رفض.
 • لوحة يومية (من قائمة «📊 التقييم»): حالة كل مترجم ليوم، مع التنقل بين الأيام.
@@ -80,7 +80,7 @@ def _board(offset: int) -> tuple[str, KB]:
     groups: dict[str, list] = {}
     for b in board:
         groups.setdefault(b["kind"], []).append(b)
-    lines = [f"🗓️ *حضور المترجمين* — {ta.day_label(day)}\n"]
+    lines = [f"🗓️ *دوام المترجمين* — {ta.day_label(day)}\n"]
     counts = "  •  ".join(f"{ta.KIND_ICON[k]} {len(groups.get(k, []))}"
                           for k in ("work", "emergency", "leave", "none", "absent")
                           if groups.get(k))

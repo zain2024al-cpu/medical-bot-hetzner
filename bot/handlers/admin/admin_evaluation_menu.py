@@ -42,7 +42,7 @@ def _menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📊 تقييم المترجمين", callback_data="admin:evaluation")],
         [InlineKeyboardButton("📊 تقرير تقييم الرعاية الصحية", callback_data="hceval:start")],
-        [InlineKeyboardButton("🗓️ حضور المترجمين والإجازات", callback_data="attadm:board:0")],
+        [InlineKeyboardButton("🗓️ دوام المترجمين والإجازات", callback_data="attadm:board:0")],
         [InlineKeyboardButton("❌ إلغاء", callback_data=f"{_PFX}:cancel")],
     ])
 
