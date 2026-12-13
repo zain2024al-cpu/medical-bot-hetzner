@@ -45,7 +45,7 @@ def test_sent_once_to_translators_only(SL):
     bot = Bot(fail={CH})
     r = asyncio.run(an.send_pending_announcements(bot, delay=0))
     assert [u for u, _ in bot.sent] == [TR]
-    assert "/start" in bot.sent[0][1] and "الدوام" in bot.sent[0][1]
+    assert "🚀 ابدأ" in bot.sent[0][1] and "/start" not in bot.sent[0][1] and "الدوام" in bot.sent[0][1]
     assert r == {"2026-12-updates": 1}
     # إقلاع ثانٍ: لا تكرار لمن وصله، ويُعاد لمن فشل
     bot2 = Bot()
