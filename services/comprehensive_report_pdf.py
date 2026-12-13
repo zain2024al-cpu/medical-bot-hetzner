@@ -421,10 +421,6 @@ def build_comprehensive_pdf(
     # الحالات الروتينية. يبقى الكشف الكامل فقط لأهم نوعين إكلينيكياً: "عملية"
     # (مع اسمها بالإنجليزي) و"استشارة أخيرة" — أحداث نادرة الحدوث ومهمة تستحق
     # التفصيل الكامل، بعكس المتابعات الروتينية المتكررة.
-    def _trunc(text: str, n: int) -> str:
-        text = (text or "").strip()
-        return text if len(text) <= n else text[: n - 1].rstrip() + "…"
-
     def _extract_op_name_en(doctor_decision: str) -> str:
         dd = doctor_decision or ""
         if "اسم العملية بالإنجليزي:" not in dd:
@@ -459,7 +455,8 @@ def build_comprehensive_pdf(
                 P("القسم",    "th"), P("الطبيب",   "th"),
             ]
             if is_operation:
-                header_row.append(P("اسم العملية بالإنجليزي", "th"))
+                # يلتفّ على سطرين في عمود 2.2سم ⇒ P_wrap (وإلا انقلب ترتيب سطريه)
+                header_row.append(P_wrap("اسم العملية بالإنجليزي", "th", 2.2 * cm))
             header_row.append(P("تفاصيل الحالة", "th"))
             detail_rows = [header_row]
 
@@ -476,12 +473,16 @@ def build_comprehensive_pdf(
             opname_w, decision_w = (col_widths[5] if is_operation else None), col_widths[-1]
 
             for r in sorted(action_reps, key=lambda x: x.get("report_date") or date.min):
+                # ⚠️ الاسم/المستشفى/القسم/الطبيب كانت تُقصّ (_trunc) ثم تمرّ عبر
+                # P (bidi على النص كله قبل اللف) فإذا لُفّ السطر انقلب ترتيب
+                # الأسطر: «عبده حسين حسي… / مبخوت». P_wrap يلفّ أولاً ثم يطبّق
+                # bidi لكل سطر، والاسم يُعرَض كاملاً بلا قصّ.
                 row = [
-                    P(_fmt_date(r.get("report_date")),           "td_c"),
-                    P(_trunc(r.get("patient_name", ""), 20),      "td_r"),
-                    P(_trunc(r.get("hospital_name", ""), 20),     "td_r"),
-                    P(_trunc(r.get("department", ""), 18),        "td_r"),
-                    P(_trunc(r.get("doctor_name", ""), 16),       "td_r"),
+                    P(_fmt_date(r.get("report_date")),                       "td_c"),
+                    P_wrap(r.get("patient_name") or "—",  "td_r", col_widths[1]),
+                    P_wrap(r.get("hospital_name") or "—", "td_r", col_widths[2]),
+                    P_wrap(r.get("department") or "—",    "td_r", col_widths[3]),
+                    P_wrap(r.get("doctor_name") or "—",   "td_r", col_widths[4]),
                 ]
                 if is_operation:
                     row.append(P_wrap(_extract_op_name_en(r.get("doctor_decision")) or "—", "td_r", opname_w))
