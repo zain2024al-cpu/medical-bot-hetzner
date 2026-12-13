@@ -873,10 +873,26 @@ def _distinct_patients_by(reports: list[dict], key: str) -> dict[str, int]:
     return dict(sorted(((k, len(v)) for k, v in groups.items()), key=lambda x: -x[1]))
 
 
+async def _session_expired(query, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """الجلسة ضاعت ⇒ تصفير الفلاتر وعرض قائمة أنواع التحليل من جديد."""
+    context.user_data[_KEY] = _new_filters()
+    try:
+        await query.edit_message_text(
+            "⚠️ *انتهت جلسة التحليل* (أُعيد تشغيل البوت أو أُلغيت).\n\n"
+            "📊 *تحليل البيانات*\n\nاختر نوع التحليل من جديد:",
+            reply_markup=_main_menu_kb(), parse_mode="Markdown",
+        )
+    except Exception:
+        logger.debug("تم تجاهل استثناء في _session_expired", exc_info=True)
+
+
 async def _run_analysis(query, context: ContextTypes.DEFAULT_TYPE) -> None:
     """بعد اكتمال كل الفلاتر: يجلب البيانات ويبني ملخص تيليجرام + يخزّن كل ما يلزم لتصدير PDF لاحقاً."""
     filt = _f(context)
-    atype = filt["analysis_type"]
+    atype = filt.get("analysis_type")
+    if atype not in _TYPE_META or not filt.get("start") or not filt.get("end"):
+        await _session_expired(query, context)
+        return
     meta = _TYPE_META[atype]
 
     try:
@@ -1139,8 +1155,18 @@ async def handle_data_analysis_callback(update: Update, context: ContextTypes.DE
         await _export_pdf(update, context)
         return
 
+    # ⚠️ زر من رسالة قديمة بعد ضياع الجلسة (إعادة تشغيل البوت، أو «إلغاء» ثم
+    # ضغط زر سابق): `_f` يُنشئ فلاتر فارغة بلا نوع تحليل، فكان `_run_analysis`
+    # يسقط بـ KeyError: None (5× في سجل 2026-12-11). الآن: رسالة واضحة + القائمة.
+    if action != "type" and _f(context).get("analysis_type") not in _TYPE_META:
+        await _session_expired(query, context)
+        return
+
     if action == "type":
         atype = parts[1]
+        if atype not in _TYPE_META:
+            await _session_expired(query, context)
+            return
         filt = _f(context)
         filt["analysis_type"] = atype
         if atype == "dashboard":
