@@ -394,6 +394,14 @@ async def main():
         )
         logger.info(f"🪪 Scheduled daily residency status check at 09:00 ({TIMEZONE}) + تعويض عند الإقلاع")
 
+        # 📢 إعلانات التحديثات للمترجمين — مرة واحدة لكل مترجم (بعد النشر)
+        from services.announcements import send_pending_announcements
+        app.job_queue.run_once(
+            lambda context: send_pending_announcements(context.bot),
+            when=60,
+            name="translator_announcements_on_start",
+        )
+
         # 🧾 4. تقرير أخطاء اليوم (23:55) — آخر اليوم عمداً ليشمله كاملاً.
         # صامت تماماً لو لم يقع أي خطأ، فلا رسالة يومية بلا فائدة.
         from services.error_digest import send_daily_error_report, cleanup_old

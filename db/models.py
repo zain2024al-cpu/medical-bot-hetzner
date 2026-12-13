@@ -1275,3 +1275,13 @@ __all__ = [
     'TreatmentPlanChangeLog',
     'desc'
 ]
+
+
+# 📢 إعلانات تُرسل تلقائياً مرة واحدة لكل مترجم (services/announcements.py)
+class SentAnnouncement(Base):
+    __tablename__ = "sent_announcements"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    key = Column(String(100), nullable=False, index=True)
+    tg_user_id = Column(Integer, nullable=False)
+    sent_at = Column(DateTime, default=datetime.utcnow, nullable=True)
+    __table_args__ = (UniqueConstraint("key", "tg_user_id", name="uq_announcement_user"),)
