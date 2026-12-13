@@ -25,7 +25,6 @@ MENU_BUTTON = "🗓️ الدوام"
 OLD_MENU_BUTTON = "🗓️ حضوري"   # لوحات أزرار قديمة على أجهزة المترجمين
 _KEY = "_att"                 # حالة التدفق في user_data
 _TIMEOUT = 20 * 60
-_NAMES_PER_PAGE = 10
 
 
 def _st(context) -> dict:
@@ -75,9 +74,7 @@ def _home(tg_id: int) -> tuple[str, KB]:
 async def _go_home(update: Update, context) -> None:
     _reset(context)
     tg_id = update.effective_user.id
-    if not ta.linked_name(tg_id):
-        await _link_screen(update, context)
-        return
+    ta.ensure_linked_name(tg_id)          # الاسم يُستنتج تلقائياً — بلا شاشة «حدّد اسمك»
     text, kb = _home(tg_id)
     await _show(update, text, kb)
 
@@ -87,47 +84,6 @@ async def entry(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not await ensure_approved(update, context):
         return
     await _go_home(update, context)
-
-
-# ── ربط الاسم ──────────────────────────────────────────────────────────────────
-
-async def _link_screen(update: Update, context, page: int | None = None) -> None:
-    tg_id = update.effective_user.id
-    st = _st(context)
-    if page is None:
-        names = ta.suggested_names(tg_id)
-        st["names"] = names
-        rows = [[B(f"✅ أنا: {n}", callback_data=f"att:ln:{i}")] for i, n in enumerate(names)]
-        rows.append([B("📋 اختيار اسمي من قائمة المترجمين", callback_data="att:lnall:0")])
-        rows.append([B("❌ إغلاق", callback_data="att:close")])
-        text = ("👤 *حدّد اسمك*\n\nاختر اسمك كما يظهر في التقارير — بهذا الاسم تُحسب "
-                "أيام عملك وطوارئك وإجازاتك في التقييم الشهري والسنوي.\n(مرة واحدة فقط)")
-        if names:
-            text += "\n\n💡 هذه الأسماء من تقاريرك السابقة:"
-        await _show(update, text, KB(rows))
-        return
-    names = ta.directory_names()
-    st["names"] = names
-    total_pages = max(1, -(-len(names) // _NAMES_PER_PAGE))
-    page = max(0, min(page, total_pages - 1))
-    chunk = names[page * _NAMES_PER_PAGE:(page + 1) * _NAMES_PER_PAGE]
-    rows, row = [], []
-    for i, n in enumerate(chunk, start=page * _NAMES_PER_PAGE):
-        row.append(B(n, callback_data=f"att:ln:{i}"))
-        if len(row) == 2:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
-    nav = []
-    if page > 0:
-        nav.append(B("◀️", callback_data=f"att:lnall:{page - 1}"))
-    if page < total_pages - 1:
-        nav.append(B("▶️", callback_data=f"att:lnall:{page + 1}"))
-    if nav:
-        rows.append(nav)
-    rows.append([B("🔙 رجوع", callback_data="att:link"), B("❌ إغلاق", callback_data="att:close")])
-    await _show(update, f"👤 *اختر اسمك* (صفحة {page + 1}/{total_pages})", KB(rows))
 
 
 # ── الإجازة ────────────────────────────────────────────────────────────────────
@@ -302,25 +258,11 @@ async def on_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if action == "home":
         await _go_home(update, context)
         return
-    if action == "link":
-        await _link_screen(update, context)
-        return
-    if action == "lnall":
-        await _link_screen(update, context, page=int(arg or 0))
-        return
-    if action == "ln":
-        names = st.get("names") or []
-        i = int(arg) if arg.isdigit() else -1
-        if not 0 <= i < len(names):
-            await _link_screen(update, context)      # الجلسة ضاعت ⇒ القائمة من جديد
-            return
-        ta.set_linked_name(tg_id, names[i])
+    if action in ("link", "lnall", "ln"):     # أزرار «حدّد اسمك» القديمة
         await _go_home(update, context)
         return
 
-    if not ta.linked_name(tg_id):
-        await _link_screen(update, context)
-        return
+    ta.ensure_linked_name(tg_id)
 
     if action in ("em", "emok", "emx"):
         day = ta.today_ist() - timedelta(days=int(arg or 0))

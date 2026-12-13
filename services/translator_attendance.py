@@ -109,6 +109,33 @@ def suggested_names(tg_id: int, limit: int = 3) -> list[str]:
     return [r[0] for r in rows]
 
 
+def auto_name(tg_id: int) -> str:
+    """اسم المترجم بلا سؤاله: سجلّ دليل المترجمين بنفس معرّف تيليجرام ⇐
+    أكثر اسم استعمله في تقاريره ⇐ اسمه في حسابه."""
+    from db.models import TranslatorDirectory, User
+    with _SL()() as s:
+        d = s.get(TranslatorDirectory, tg_id)
+        if d and (d.name or "").strip():
+            return d.name.strip()
+    sug = suggested_names(tg_id, limit=1)
+    if sug:
+        return sug[0].strip()
+    with _SL()() as s:
+        u = s.query(User).filter_by(tg_user_id=tg_id).first()
+        if u and (u.full_name or "").strip():
+            return u.full_name.strip()
+    return str(tg_id)
+
+
+def ensure_linked_name(tg_id: int) -> str:
+    """يربط الاسم تلقائياً أول مرة (لا شاشة «حدّد اسمك»)."""
+    name = linked_name(tg_id)
+    if not name:
+        name = auto_name(tg_id)
+        set_linked_name(tg_id, name)
+    return name
+
+
 def directory_names() -> list[str]:
     from db.models import TranslatorDirectory
     with _SL()() as s:

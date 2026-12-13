@@ -405,3 +405,34 @@ def test_sunday_is_default_off_and_sunday_cover_counts_as_work(SL, monkeypatch):
     # أحد بلا تقرير ⇒ عطلة لا غياب
     b = ta.summarize(MON - timedelta(days=1), MON - timedelta(days=1), ["علي"])
     assert (b["علي"]["absent"], b["علي"]["off"]) == (0, 1)
+
+
+def test_attendance_opens_directly_with_auto_name(SL):
+    """«🗓️ الدوام» يفتح الخيارين مباشرة — الاسم يُستنتج تلقائياً بلا «حدّد اسمك»."""
+    from bot.handlers.user import user_attendance as ua
+    _report(SL, MON, name="علي أحمد")
+    _report(SL, MON, name="علي أحمد")
+    _report(SL, MON, name="سامي")
+    shown = []
+
+    async def fake_show(update, text, kb):
+        shown.append((text, kb))
+    import pytest as _p
+    mp = _p.MonkeyPatch()
+    mp.setattr(ua, "_show", fake_show)
+    try:
+        upd = SimpleNamespace(effective_user=SimpleNamespace(id=ME))
+        asyncio.run(ua._go_home(upd, SimpleNamespace(user_data={})))
+    finally:
+        mp.undo()
+    labels = [b.text for r in shown[-1][1].inline_keyboard for b in r]
+    assert labels == ["🚑 اليوم طوارئ", "🌴 طلب إجازة"]
+    assert "اسمك" not in shown[-1][0]
+    assert ta.linked_name(ME) == "علي أحمد"
+    # بلا تقارير ⇒ من دليل المترجمين بنفس المعرّف، ثم اسم الحساب
+    from db.models import TranslatorDirectory
+    with SL() as s:
+        s.add(TranslatorDirectory(translator_id=OTHER, name="سامي محمد"))
+        s.commit()
+    assert ta.ensure_linked_name(OTHER) == "سامي محمد"
+    assert ta.auto_name(999) == "999"
