@@ -8,8 +8,6 @@ from telegram import ReplyKeyboardMarkup, InlineKeyboardMarkup, InlineKeyboardBu
 
 # ✅ لوحة الأدمن الرئيسية - منظمة بشكل احترافي
 def admin_main_kb():
-    from bot.broadcast_control import is_broadcast_enabled
-    broadcast_status = "🔴 إيقاف إرسال التقارير" if is_broadcast_enabled() else "🟢 تفعيل إرسال التقارير"
     keyboard = [
         ["➕ إضافة حالة أولية", "🖨️ طباعة التقارير"],
         ["📊 تحليل البيانات", "🛠️ إدارة النظام"],
@@ -19,7 +17,9 @@ def admin_main_kb():
         # dynamic_user_kb() للمستخدمين المخوَّلين (لم يُطلَب للأدمن).
         # الثاني نُقل إلى شاشة "🛠️ إدارة النظام" (admin_system_menu.py)
         # بطلب صريح — لا يبقى في الشاشة الرئيسية.
-        ["🔄 تحديث الصفحة", broadcast_status]
+        # ⚠️ زر «🔴 إيقاف/🟢 تفعيل إرسال التقارير» أُزيل بطلب المستخدم
+        # (ضُغط بالخطأ فتوقف نشر التقارير في المجموعة بصمت) — الإرسال مفعّل دائماً.
+        ["🔄 تحديث الصفحة"]
     ]
     return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
 
@@ -241,7 +241,6 @@ def reports_group_management_kb():
         [InlineKeyboardButton("📋 إعداد المجموعة", callback_data="group:setup")],
         [InlineKeyboardButton("🔗 إرسال دعوات", callback_data="group:invite")],
         [InlineKeyboardButton("📊 حالة المجموعة", callback_data="group:status")],
-        [InlineKeyboardButton("⚙️ إعدادات البث", callback_data="group:settings")],
         [InlineKeyboardButton("🔙 رجوع", callback_data="admin:back")]
     ]
     return InlineKeyboardMarkup(keyboard)

@@ -346,7 +346,6 @@ async def handle_group_management(update, context):
 
         keyboard = [
             [InlineKeyboardButton("✅ تفعيل البث للمجموعة", callback_data="settings:enable_group")],
-            [InlineKeyboardButton("❌ إلغاء تفعيل البث للمجموعة", callback_data="settings:disable_group")],
             [InlineKeyboardButton("🔙 رجوع", callback_data="group:back")]
         ]
 
@@ -378,6 +377,12 @@ async def handle_group_settings(update, context):
         action = query.data.replace("settings:", "")
         logger.info(f"🔧 handle_group_settings: action = {action}")
 
+        if action == "disable_group":
+            # ⚠️ إيقاف البث أُزيل — رسائل قديمة فيها الزر لا توقف شيئاً
+            await query.edit_message_text(
+                "ℹ️ أُزيل خيار إيقاف إرسال التقارير.\n✅ الإرسال للمجموعة مفعّل دائماً.",
+                reply_markup=reports_group_management_kb())
+            return
         if action in ["enable_group", "disable_group"]:
             # ✅ استخدام broadcast_control لتغيير الحالة فعلياً
             from bot.broadcast_control import is_broadcast_enabled, set_broadcast_enabled
@@ -422,50 +427,17 @@ async def handle_group_settings(update, context):
             logger.debug("تم تجاهل استثناء في handle_group_settings", exc_info=True)
 
 
-# ✅ معالج زر إيقاف/تفعيل إرسال التقارير من لوحة المفاتيح
+# ⚠️ زر إيقاف/تفعيل إرسال التقارير أُزيل — هذا المعالج يلتقط الزر القديم
+# من لوحات أزرار لم تُحدَّث بعد: لا يوقف شيئاً، يعيد التفعيل ويحدّث اللوحة.
 async def handle_toggle_broadcast_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """معالجة زر إيقاف/تفعيل إرسال التقارير من لوحة المفاتيح الرئيسية"""
-    import logging
-    logger = logging.getLogger(__name__)
-    
-    user = update.effective_user
-    if not is_admin(user.id):
-        await update.message.reply_text("🚫 هذه الخاصية مخصصة للإدمن فقط.")
+    if not is_admin(update.effective_user.id):
         return
-    
-    try:
-        from bot.broadcast_control import is_broadcast_enabled, set_broadcast_enabled
-        
-        # الحالة الحالية
-        current_state = is_broadcast_enabled()
-        logger.info(f"🔧 handle_toggle_broadcast_button: الحالة الحالية = {current_state}")
-        
-        # تبديل الحالة
-        new_state = not current_state
-        set_broadcast_enabled(new_state)
-        
-        # التحقق من الحالة الجديدة
-        final_state = is_broadcast_enabled()
-        logger.info(f"🔧 handle_toggle_broadcast_button: الحالة الجديدة = {final_state}")
-        
-        # تحديث لوحة المفاتيح
-        status_text = "🟢 تم تفعيل إرسال التقارير للمجموعة" if final_state else "🔴 تم إيقاف إرسال التقارير للمجموعة"
-        
-        await update.message.reply_text(
-            f"{status_text}\n\n"
-            f"📊 **الحالة الحالية:** {'✅ مفعل' if final_state else '❌ معطل'}\n\n"
-            f"💡 التغيير فعال فوراً - لا حاجة لإعادة تشغيل البوت",
-            reply_markup=admin_main_kb(),
-            parse_mode="Markdown"
-        )
-        logger.info("✅ handle_toggle_broadcast_button: تم التحديث بنجاح")
-        
-    except Exception as e:
-        logger.error(f"❌ خطأ في handle_toggle_broadcast_button: {e}", exc_info=True)
-        await update.message.reply_text(
-            f"❌ حدث خطأ: {str(e)[:100]}",
-            reply_markup=admin_main_kb()
-        )
+    from bot.broadcast_control import set_broadcast_enabled
+    set_broadcast_enabled(True)
+    await update.message.reply_text(
+        "ℹ️ أُزيل زر إيقاف إرسال التقارير.\n✅ إرسال التقارير للمجموعة مفعّل دائماً.",
+        reply_markup=admin_main_kb(),
+    )
 
 
 # 🧩 تسجيل الهاندلرز الخاصة بلوحة التحكم
