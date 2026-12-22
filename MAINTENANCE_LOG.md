@@ -9486,6 +9486,12 @@ Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic
 - **الحل (بطلب المستخدم):** حُذف الزر من `admin_main_kb` و«⚙️ إعدادات البث» من `reports_group_management_kb`. الزر القديم في لوحات لم تُحدَّث ⇒ `handle_toggle_broadcast_button` يعيد التفعيل ويحدّث اللوحة. `settings:disable_group` القديم لا يوقف شيئاً.
 - `broadcast_control` باقٍ (القيمة الافتراضية True). اختبار: `tests/test_broadcast_toggle_removed.py`.
 
+### 187 — 🔍 بحث بالاسم في قوائم الأدمن — 2026-12-22
+- مكوّن مشترك `bot/handlers/admin/admin_name_search.py`: زر `asrch:{kind}:{arg}` ⇒ الأدمن يكتب جزءاً من الاسم ⇒ رسالة نتائج **بنفس callback_data للقائمة الأصلية** (لا تغيير في منطق الشاشات). مطابقة عربية موحَّدة (`selection_search_inline.matches`)، حد ٢٥ نتيجة.
+- الأنواع: `pview/pedit/ptype` (إدارة المرضى)، `pexit/parch` (سفر/وفاة)، `users/perm` (المستخدمون/الصلاحيات)، `tview/tdel/tedit` (المترجمون — يضع نفس قائمة الفهارس في user_data)، `delrep` (حذف تقارير المترجمين ضمن الفترة المختارة، بالمريض أو المترجم)، `delhc` (حذف تقارير الرعاية الصحية للشهر).
+- انتظار النص: group -6 ويوقف الانتشار؛ يُلغى بأي زر آخر (معالج group -7 بلا نمط)، أو زر قائمة/أمر، أو بعد ١٠ دقائق — فلا يخطف نصاً لخطوة أخرى.
+- اختبار: `tests/test_admin_name_search.py`.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

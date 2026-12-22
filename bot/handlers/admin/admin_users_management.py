@@ -124,6 +124,9 @@ def _list_kb(kind: str, page: int, total_pages: int, users: list[Translator]) ->
     if nav:
         kb.append(nav)
 
+    if total_pages > 1 or len(users) > 5:
+        from bot.handlers.admin.admin_name_search import search_button
+        kb.insert(0, [search_button("users", kind)])
     kb.append([InlineKeyboardButton("🔙 رجوع", callback_data=f"{CB}:home")])
     return InlineKeyboardMarkup(kb)
 
@@ -157,6 +160,9 @@ def _perm_list_kb(page: int, total_pages: int, users: list[Translator]) -> Inlin
     if nav:
         kb.append(nav)
 
+    if total_pages > 1 or len(users) > 5:
+        from bot.handlers.admin.admin_name_search import search_button
+        kb.insert(0, [search_button("perm")])
     # الرجوع هنا يعيد لقائمة "إدارة الحسابات" (الأب الفعلي لهذا المسار)
     kb.append([InlineKeyboardButton("🔙 رجوع", callback_data="sys_menu:accounts")])
     return InlineKeyboardMarkup(kb)

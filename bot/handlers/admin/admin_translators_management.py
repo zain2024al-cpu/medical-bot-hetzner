@@ -297,6 +297,8 @@ async def handle_view_translators(update: Update, context: ContextTypes.DEFAULT_
         keyboard = []
         if nav_buttons:
             keyboard.append(nav_buttons)
+        from bot.handlers.admin.admin_name_search import search_button as _sb
+        keyboard.insert(0, [_sb("tview")])
         keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="manage_translators")])
         
         await query.edit_message_text(
@@ -548,6 +550,8 @@ async def handle_delete_translator(update: Update, context: ContextTypes.DEFAULT
     if nav_buttons:
         keyboard.append(nav_buttons)
     
+    from bot.handlers.admin.admin_name_search import search_button as _sb
+    keyboard.insert(0, [_sb("tdel")])
     keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="manage_translators")])
     
     await query.edit_message_text(
@@ -678,6 +682,8 @@ async def handle_edit_translator(update: Update, context: ContextTypes.DEFAULT_T
     if nav_buttons:
         keyboard.append(nav_buttons)
     
+    from bot.handlers.admin.admin_name_search import search_button as _sb
+    keyboard.insert(0, [_sb("tedit")])
     keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="manage_translators")])
     
     await query.edit_message_text(

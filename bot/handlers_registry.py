@@ -166,6 +166,10 @@ def register_all_handlers(app):
     register_user_attendance(app)
     register_admin_attendance(app)
 
+    # 🔍 بحث بالاسم في قوائم الأدمن (مرضى، سفر/وفاة، مستخدمون، مترجمون، حذف التقارير)
+    from bot.handlers.admin.admin_name_search import register as register_admin_name_search
+    register_admin_name_search(app)
+
     # 📋 ملخص الحالة
     from bot.handlers.user.user_case_summary import register as register_case_summary
     register_case_summary(app)

@@ -4,6 +4,7 @@
 # ================================================
 
 from bot.handlers.admin.decorators import require_admin
+from bot.handlers.admin.admin_name_search import search_button as _search_btn
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler, MessageHandler, CallbackQueryHandler, filters, CommandHandler
 from telegram.constants import ParseMode
@@ -868,6 +869,8 @@ async def _render_archive_pick(query, page: int):
                 f"👤 {p['name']}{marker}", callback_data=f"pex:start:{p['id']}:{page}"
             )])
 
+    if patients:
+        keyboard.insert(0, [_search_btn("pexit")])
     nav = _archive_nav_row("parch:pick", page, total_pages)
     if nav:
         keyboard.append(nav)
@@ -921,6 +924,8 @@ async def _render_archive_list(query, page: int):
                 f"{icon} {p['name']}{when_txt}{wait}", callback_data=f"pex:undoask:{p['id']}:{page}"
             )])
 
+    if patients:
+        keyboard.insert(0, [_search_btn("parch")])
     nav = _archive_nav_row("parch:list", page, total_pages)
     if nav:
         keyboard.append(nav)
@@ -1015,6 +1020,8 @@ async def handle_view_patient_names(update: Update, context: ContextTypes.DEFAUL
         nav_buttons.append(InlineKeyboardButton("التالي ▶️", callback_data=f"sched_patient_page:{page + 1}"))
     
     keyboard = []
+    if patients:
+        keyboard.append([_search_btn("pview")])
     if nav_buttons:
         keyboard.append(nav_buttons)
     keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="manage_patients")])
@@ -1573,6 +1580,7 @@ async def handle_edit_patient_name(update: Update, context: ContextTypes.DEFAULT
     if page < total_pages - 1:
         nav_buttons.append(InlineKeyboardButton("التالي ▶️", callback_data=f"edit_patient_page:{page + 1}"))
     
+    keyboard.insert(0, [_search_btn("pedit")])
     if nav_buttons:
         keyboard.append(nav_buttons)
     keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="manage_patients")])
@@ -1746,6 +1754,7 @@ async def handle_edit_patient_type_menu(update: Update, context: ContextTypes.DE
         nav_buttons.append(InlineKeyboardButton("◀️ السابق", callback_data=f"edit_patient_type_page:{page - 1}"))
     if page < total_pages - 1:
         nav_buttons.append(InlineKeyboardButton("التالي ▶️", callback_data=f"edit_patient_type_page:{page + 1}"))
+    keyboard.insert(0, [_search_btn("ptype")])
     if nav_buttons:
         keyboard.append(nav_buttons)
     keyboard.append([InlineKeyboardButton("🔙 رجوع", callback_data="manage_patients")])

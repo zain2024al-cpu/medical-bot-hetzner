@@ -428,6 +428,8 @@ async def _show_hc_list(query, year: int, month: int, page: int = 0) -> None:
     if nav_row:
         buttons.append(nav_row)
 
+    from bot.handlers.admin.admin_name_search import search_button as _sb
+    buttons.insert(0, [_sb("delhc", f"{year}-{month}", label="🔍 بحث باسم المريض")])
     buttons.append([InlineKeyboardButton(
         f"⚠️ حذف الكل ({total_count} تقرير)", callback_data=f"del_hc:delall:{year}:{month}"
     )])

@@ -310,6 +310,9 @@ async def _show_reports_page(query, context, year, month, day, page=0):
         if nav_row:
             buttons.append(nav_row)
 
+        from bot.handlers.admin.admin_name_search import search_button as _sb
+        buttons.insert(0, [_sb("delrep", label="🔍 بحث باسم المريض")])
+
         # زر حذف الكل
         if total_count > 0:
             buttons.append([InlineKeyboardButton(
