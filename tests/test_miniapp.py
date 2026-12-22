@@ -820,3 +820,43 @@ def test_failed_group_update_keeps_old_message_and_says_so(group_env):
     assert not bot.deleted
     row = _row(group_env, group_env.rid)
     assert row["group_message_id"] == 77 and row["complaint_text"] == "معدّلة"
+
+
+def test_card_key_is_signed_personal_and_expires():
+    from miniapp.auth import KEY_DAYS, AuthError, make_card_key, read_card_key
+    key = make_card_key(UID, TOKEN, now=1000)
+    assert read_card_key(key, TOKEN, now=2000) == UID
+    uid, exp, sig = key.split(".")
+    for bad, now in ((key, 1001 + KEY_DAYS * 86400), (f"999.{exp}.{sig}", 2000),
+                     (f"{uid}.{int(exp) + 9}.{sig}", 2000), ("", 2000), ("a.b", 2000), ("١.٢.ي", 2000)):
+        with pytest.raises(AuthError):
+            read_card_key(bad, TOKEN, now=now)
+    with pytest.raises(AuthError):
+        read_card_key(key, "other:token", now=2000)
+
+
+def test_keyboard_button_opens_the_card_and_its_key_logs_in(env, monkeypatch, caplog):
+    from aiohttp.test_utils import TestClient, TestServer
+    from bot.keyboards import user_main_kb
+    from miniapp import server
+    monkeypatch.setattr("config.settings.BOT_TOKEN", TOKEN)
+    monkeypatch.setattr(server, "_bot_token", lambda: TOKEN)
+    url = user_main_kb(UID).keyboard[0][0].web_app.url
+    assert url.startswith("https://example.test/?k=")
+    key = url.split("?k=")[1]
+
+    async def status(k):
+        srv = TestServer(server.build_app(SimpleNamespace(bot=None, user_data={})))
+        await srv.start_server(access_log_class=server._AccessLog)
+        async with TestClient(srv) as client:
+            await client.get("/?k=" + k)
+            r = await client.get("/api/plans?patient=1", headers={"X-Telegram-Init-Data": "key:" + k})
+            return r.status
+    with caplog.at_level("INFO"):
+        assert asyncio.run(status(key)) == 200
+    assert "GET / 200" in caplog.text and key not in caplog.text                                  # المفتاح لا يُكتب في السجل
+    assert asyncio.run(status(key[:-1] + ("0" if key[-1] != "0" else "1"))) == 401
+    with env.SL() as s:                                            # إيقاف المستخدم يُبطل الزر فوراً
+        s.query(User).filter_by(tg_user_id=UID).one().is_approved = False
+        s.commit()
+    assert asyncio.run(status(key)) == 403
