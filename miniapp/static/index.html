@@ -52,6 +52,9 @@ textarea{min-height:64px;resize:vertical}
 .chip.on{background:var(--btn);border-color:var(--btn);color:var(--btn-text)}
 .row2{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
 .sub{margin-top:8px}
+#draftAsk p{margin:0 0 14px;font-size:16px}
+#draftAsk button{display:block;width:100%;padding:13px;border-radius:12px;font:inherit;font-weight:600;border:1px solid var(--btn);background:var(--bg);color:var(--btn)}
+#draftAsk button.main{background:var(--btn);color:var(--btn-text);margin-bottom:10px}
 .hidden{display:none!important}
 .note{font-size:14px;color:var(--hint);margin-top:4px}
 #fallbackBtn{position:fixed;bottom:0;inset-inline:0;margin:0;border:0;border-radius:0;padding:15px;
@@ -78,6 +81,12 @@ textarea{min-height:64px;resize:vertical}
 <div id="toast"></div>
 <main>
   <div id="loading">⏳ جاري التحميل…</div>
+  <div class="card hidden" id="draftAsk">
+    <h2>لديك تقرير لم يُنشر</h2>
+    <p id="draftInfo"></p>
+    <button type="button" class="main" id="draftNew">تقرير جديد</button>
+    <button type="button" id="draftResume">متابعة التقرير السابق</button>
+  </div>
   <div id="form" class="hidden">
     <div class="card">
       <h2>بيانات الحالة</h2>
@@ -220,7 +229,7 @@ function Chips(host, options, onPick, multi){
 }
 
 // ── الحالة ───────────────────────────────────────────────────────────────────
-let B=null, deptItems=[], C={}, actionChips, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false;
+let B=null, deptItems=[], C={}, actionChips, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false, sending=false, published=false;
 let subChips=null, subWrap=null, nonce=String(Date.now())+Math.random().toString(36).slice(2);
 
 function deptSearchItems(){
@@ -350,10 +359,24 @@ function collect(){
     translator:C.translator.value, nonce,
   };
 }
-function saveDraft(){ if(restoring||!B) return; try{ localStorage.setItem(DRAFT_KEY,JSON.stringify(collect())); }catch(e){} }
-async function restoreDraft(){
+function saveDraft(){ if(restoring||published||!B) return; try{ localStorage.setItem(DRAFT_KEY,JSON.stringify(collect())); }catch(e){} }
+function readDraft(){
   let d=null; try{ d=JSON.parse(localStorage.getItem(DRAFT_KEY)||"null"); }catch(e){}
-  if(!d) return; restoring=true;
+  return d && (d.patient||d.hospital||d.department||d.doctor||d.action) ? d : null;
+}
+function dropDraft(){ try{ localStorage.removeItem(DRAFT_KEY); }catch(e){} }
+// لا تُعبَّأ البطاقة ببيانات سابقة إلا بطلب المترجم — حتى لا يُنشر مريض سابق بالخطأ
+function askDraft(d){
+  return new Promise(done=>{
+    const a=d.action&&B.schema.actions.find(x=>x.key===d.action);
+    $("draftInfo").textContent=[d.patient&&d.patient.name, a&&a.label, d.hospital].filter(Boolean).join(" · ");
+    $("draftAsk").classList.remove("hidden");
+    const end=(v)=>{ $("draftAsk").classList.add("hidden"); done(v); };
+    $("draftNew").onclick=()=>end(false); $("draftResume").onclick=()=>end(true);
+  });
+}
+async function restoreDraft(d){
+  restoring=true;
   try{
     if(d.patient){ const p=B.patients.find(x=>x.id===d.patient.id); if(p) C.patient.set(p.id,p.name); }
     if(d.hospital){ C.hospital.set(d.hospital); await loadDeptTop(); }
@@ -365,7 +388,6 @@ async function restoreDraft(){
       files=(d.gate._tiles||[]).map(t=>({id:t.file_id,name:t.name,kind:t.kind,file_id:t.file_id,status:"ok",url:null})); renderTiles(); }
     if(d.translator) C.translator.set(d.translator);
     if(d.nonce) nonce=d.nonce;
-    toast("↩️ استُعيدت المسودة السابقة");
   } finally { restoring=false; }
 }
 
@@ -387,7 +409,7 @@ function validate(){
   if(first){ first.scrollIntoView({behavior:"smooth",block:"center"}); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("error"); }
   return !first;
 }
-let sending=false;
+
 async function send(){
   if(sending) return; if(!validate()){ toast("⚠️ أكمل الحقول المعلّمة بالأحمر"); return; }
   if(gateChips.value==="yes" && files.some(f=>f.status==="up")){ toast("⏳ انتظر حتى يكتمل رفع الملفات"); return; }
@@ -396,7 +418,7 @@ async function send(){
   try{
     const r=await api("/api/submit",{method:"POST",body:JSON.stringify(collect())});
     if(r&&r.ok){
-      localStorage.removeItem(DRAFT_KEY);
+      published=true; dropDraft();
       tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("success");
       toast(r.awaiting_files ? "📎 "+r.message : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
       setTimeout(()=>tg?tg.close():null, 1800); return;
@@ -432,11 +454,13 @@ async function boot(){
   $("upBtn").addEventListener("click",()=>$("fileInput").click());
   $("fileInput").addEventListener("change",(e)=>{ addFiles(Array.from(e.target.files||[])); e.target.value=""; });
   await loadDeptTop(); updateDoctorState();
-  $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
+  $("loading").classList.add("hidden");
+  const d=readDraft();
+  if(d && await askDraft(d)) await restoreDraft(d); else dropDraft();
+  $("form").classList.remove("hidden");
   if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText("📤 نشر التقرير"); tg.MainButton.show(); tg.MainButton.onClick(send); }
   else { $("fallbackBtn").classList.remove("hidden"); }
   $("fallbackBtn").addEventListener("click",send);
-  await restoreDraft();
 }
 boot();
 </script>
