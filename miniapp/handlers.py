@@ -1,7 +1,7 @@
 """معالجات المحادثة الخاصة بالـ Mini App:
 
-• زر «تقرير جديد» بجانب خانة الكتابة — يفتح البطاقة مباشرة (للمختبِرين).
-• /card وزر لوحة المفاتيح — رد فيه زر يفتحها.
+• زر «تقرير جديد (بطاقة)» في لوحة المفاتيح — يفتح البطاقة مباشرة (للمختبِرين).
+• /card أو كتابة «تقرير جديد» — رد فيه زر يفتحها (البوت لا يستطيع فتحها وحده).
 • زر التقرير في قائمة «تعديل التقارير» يفتحه في البطاقة نفسها.
 """
 from __future__ import annotations
@@ -9,11 +9,13 @@ from __future__ import annotations
 import logging
 
 from telegram import (
-    InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo,
+    InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Update, WebAppInfo,
 )
 from telegram.ext import (
     ApplicationHandlerStop, CommandHandler, ContextTypes, MessageHandler, filters,
 )
+
+from miniapp.auth import make_card_key
 
 logger = logging.getLogger(__name__)
 
@@ -57,26 +59,12 @@ def edit_button(report, tg_id: int, title: str) -> InlineKeyboardButton | None:
                                 web_app=WebAppInfo(url=f"{miniapp_url()}/?edit={report.id}"))
 
 
-async def set_menu_button(bot, tg_id: int) -> bool:
-    """زر ثابت بجانب خانة الكتابة يفتح البطاقة بضغطة واحدة.
-
-    زر لوحة المفاتيح لا يصلح لذلك: تيليجرام يفتح الصفحة منه بلا initData، فلا
-    تُعرف هوية المترجم. زر القائمة يرسلها موقَّعة كالزر الداخلي."""
-    try:
-        await bot.set_chat_menu_button(chat_id=tg_id, menu_button=MenuButtonWebApp(
-            text="تقرير جديد", web_app=WebAppInfo(url=miniapp_url() + "/")))
-        return True
-    except Exception as e:                       # لم يفتح البوت بعد، أو انقطاع
-        logger.info("[miniapp] menu button not set for %s: %s", tg_id, e)
-        return False
-
-
-async def set_menu_buttons(bot) -> None:
-    """عند الإقلاع، لكل مختبِر مذكور بالاسم (لا عند «*»)."""
-    import os
-    for raw in (os.getenv("MINIAPP_TESTERS") or "").split(","):
-        if raw.strip().isdecimal():
-            await set_menu_button(bot, int(raw))
+def card_keyboard_button(tg_id: int) -> KeyboardButton:
+    """زر لوحة المفاتيح الذي يفتح البطاقة مباشرة. هوية المترجم في مفتاح موقَّع
+    داخل الرابط، لأن تيليجرام لا يرسل initData من هذا النوع من الأزرار."""
+    from config.settings import BOT_TOKEN
+    key = make_card_key(tg_id, BOT_TOKEN)
+    return KeyboardButton(MENU_BUTTON, web_app=WebAppInfo(url=f"{miniapp_url()}/?k={key}"))
 
 
 async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -89,12 +77,11 @@ async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📝 فتح نموذج التقرير", web_app=WebAppInfo(url=miniapp_url() + "/"))]]),
         parse_mode="Markdown",
     )
-    await set_menu_button(context.bot, uid)
     raise ApplicationHandlerStop
 
 
 def register(app) -> None:
     app.add_handler(CommandHandler("card", on_card, filters=filters.ChatType.PRIVATE), group=GROUP)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Text([MENU_BUTTON]), on_card),
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Text([MENU_BUTTON, "تقرير جديد"]), on_card),
                     group=GROUP)
     logger.info("[miniapp] handlers registered (group %s)", GROUP)

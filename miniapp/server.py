@@ -12,9 +12,10 @@ import time
 from pathlib import Path
 
 from aiohttp import web
+from aiohttp.abc import AbstractAccessLogger
 
 from miniapp import data as md
-from miniapp.auth import AuthError, validate_init_data
+from miniapp.auth import KEY_PREFIX, AuthError, read_card_key, validate_init_data
 from miniapp.forms import FormError, public_plans, public_schema
 
 logger = logging.getLogger(__name__)
@@ -38,10 +39,12 @@ def _user(request) -> int:
     from miniapp.handlers import is_tester
     init = request.headers.get("X-Telegram-Init-Data", "")
     try:
-        user = validate_init_data(init, _bot_token())
+        if init.startswith(KEY_PREFIX):
+            uid = read_card_key(init[len(KEY_PREFIX):], _bot_token())
+        else:
+            uid = int(validate_init_data(init, _bot_token())["id"])
     except AuthError as e:
         raise web.HTTPUnauthorized(text=f"auth: {e}")
-    uid = int(user["id"])
     if not is_user_approved(uid) or not is_tester(uid):
         raise web.HTTPForbidden(text="not allowed")
     return uid
@@ -222,15 +225,21 @@ def build_app(tg_application) -> web.Application:
     return app
 
 
+class _AccessLog(AbstractAccessLogger):
+    """سجل بلا معاملات الرابط: ?k= مفتاح دخول المترجم ولا يُكتب في السجلات."""
+
+    def log(self, request, response, time):
+        self.logger.info("%s %s %s %.2fs", request.method, request.path, response.status, time)
+
+
 async def start(tg_application) -> web.AppRunner | None:
-    from miniapp.handlers import miniapp_url, set_menu_buttons
+    from miniapp.handlers import miniapp_url
     if not miniapp_url():
         return None
     port = int(os.getenv("MINIAPP_PORT", "8080"))
     host = os.getenv("MINIAPP_HOST", "127.0.0.1")
-    runner = web.AppRunner(build_app(tg_application))
+    runner = web.AppRunner(build_app(tg_application), access_log_class=_AccessLog)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     logger.info("[miniapp] serving on http://%s:%s  public=%s", host, port, miniapp_url())
-    await set_menu_buttons(tg_application.bot)
     return runner
