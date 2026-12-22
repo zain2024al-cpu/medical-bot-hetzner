@@ -15,19 +15,21 @@
   --hero1:#0a3a34;--hero2:#14695d;--shadow:0 1px 2px rgba(10,50,44,.05),0 10px 26px -14px rgba(10,50,44,.28);
   --body:"IBM Plex Sans Arabic",-apple-system,system-ui,"Segoe UI",Tahoma,sans-serif;
   --display:"Alexandria","IBM Plex Sans Arabic",-apple-system,system-ui,"Segoe UI",Tahoma,sans-serif;
+  --glass:rgba(255,255,255,.34);--glass-edge:rgba(255,255,255,.75);--glass-shine:rgba(255,255,255,.8);
   color-scheme:light;
 }
 :root[data-theme="dark"]{
   --page:#0b1a18;--bg:#122724;--sec:#0e201d;--text:#e9f3f0;--hint:#96aea9;--line:rgba(190,230,220,.15);
   --btn:#4dbfa9;--btn2:#3aa792;--btn-text:#04211c;--brass:#d4b375;--danger:#ff8a86;
   --hero1:#0d2f2a;--hero2:#175a50;--shadow:0 10px 26px -14px rgba(0,0,0,.7);
+  --glass:rgba(24,54,49,.38);--glass-edge:rgba(200,235,226,.2);--glass-shine:rgba(255,255,255,.1);
   color-scheme:dark;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--page);color:var(--text);font:16px/1.55 var(--body);-webkit-tap-highlight-color:transparent}
 button{cursor:pointer}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
-main{padding:0 14px 96px;max-width:640px;margin:0 auto}
+main{padding:0 14px 118px;max-width:640px;margin:0 auto}
 .ico{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 /* الترويسة */
@@ -106,9 +108,20 @@ textarea{min-height:84px;resize:vertical}
 #draftAsk button.main{background:linear-gradient(150deg,var(--btn2),var(--btn));color:var(--btn-text);margin-bottom:10px}
 .hidden{display:none!important}
 .note{font-size:14px;color:var(--hint);margin-top:6px}
-#fallbackBtn{position:fixed;z-index:30;bottom:14px;inset-inline:14px;max-width:612px;margin:0 auto;min-height:56px;border:0;border-radius:18px;
-  font:600 17px var(--display);background:linear-gradient(150deg,var(--btn2),var(--btn));color:var(--btn-text);box-shadow:0 14px 28px -10px rgba(4,40,34,.6)}
-#fallbackBtn:disabled{opacity:.7}
+/* زر النشر: إطار زجاجي عائم تظهر البطاقة من خلفه */
+#dock{position:fixed;z-index:30;inset-inline:12px;bottom:max(12px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px));
+  max-width:616px;margin:0 auto;padding:7px;border-radius:25px;border:1px solid var(--glass-edge);background:var(--glass);
+  -webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);
+  box-shadow:0 14px 34px -14px rgba(6,40,35,.45),inset 0 1px 0 var(--glass-shine);transition:opacity .18s,transform .18s}
+#dock.away{opacity:0;transform:translateY(24px);pointer-events:none;visibility:hidden}
+#sendBtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;border:0;border-radius:18px;
+  font:600 18px var(--display);color:var(--btn-text);background:linear-gradient(135deg,var(--btn),var(--btn2))}
+#sendBtn:active{transform:scale(.985)}
+#sendBtn:disabled{opacity:.8}
+#sendBtn:disabled::before{content:"";width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){#dock{transition:none}#sendBtn:disabled::before{animation-duration:3s}}
+@media (prefers-reduced-transparency:reduce){#dock{background:var(--bg)}}
 #toast{position:fixed;top:12px;inset-inline:14px;z-index:50;padding:14px 16px;border-radius:16px;
   background:var(--text);color:var(--bg);display:none;white-space:pre-line;box-shadow:0 14px 30px -10px rgba(0,0,0,.5)}
 #toast.show{display:block}
@@ -173,7 +186,7 @@ textarea{min-height:84px;resize:vertical}
     <div class="card"><div class="f combo" id="f-translator"></div></div>
   </div>
 </main>
-<button id="fallbackBtn" class="hidden">نشر التقرير</button>
+<div id="dock" class="hidden"><button id="sendBtn">نشر التقرير</button></div>
 
 <script>
 "use strict";
@@ -232,7 +245,7 @@ function setTheme(t,keep){
   if(IN_TG) try{                       // إطار تيليجرام نفسه بألوان البطاقة
     tg.setHeaderColor(dark?"#0d2f2a":"#0a3a34"); tg.setBackgroundColor(dark?"#0b1a18":"#e9f0ee");
     tg.setBottomBarColor&&tg.setBottomBarColor(dark?"#0b1a18":"#e9f0ee");
-    tg.MainButton.setParams({color:dark?"#4dbfa9":"#0f5c52",text_color:dark?"#04211c":"#ffffff"});
+    tg.MainButton.hide();              // زر تيليجرام شريط مصمت لا يقبل الشفافية — زرّنا #dock بدله
   }catch(e){}
 }
 function initTheme(){
@@ -682,8 +695,16 @@ async function send(){
 }
 const SEND_LABEL = EDIT_ID ? "حفظ التعديل" : "نشر التقرير";
 function setBtn(text,enabled){
-  if(IN_TG&&tg.MainButton){ tg.MainButton.setText(text); enabled?tg.MainButton.enable():tg.MainButton.disable(); if(!enabled) tg.MainButton.showProgress(); else tg.MainButton.hideProgress(); }
-  const b=$("fallbackBtn"); b.textContent=text; b.disabled=!enabled;
+  const b=$("sendBtn"); b.textContent=text; b.disabled=!enabled;
+}
+
+// لوحة مفاتيح الهاتف مفتوحة: يختفي الزر كي لا يغطي الحقل أو الأسماء المقترحة
+function dockAwayWhileTyping(){
+  const vv=window.visualViewport; if(!vv) return; let w=vv.width, full=vv.height;
+  const check=()=>{ if(Math.abs(vv.width-w)>1){ w=vv.width; full=vv.height; } full=Math.max(full,vv.height);
+    const el=document.activeElement, typing=!!el&&/^(INPUT|TEXTAREA)$/.test(el.tagName);
+    $("dock").classList.toggle("away", typing && full-vv.height>140); };
+  vv.addEventListener("resize",check); document.addEventListener("focusin",check); document.addEventListener("focusout",()=>setTimeout(check,60));
 }
 
 // ── الإقلاع ──────────────────────────────────────────────────────────────────
@@ -716,9 +737,9 @@ async function boot(){
   if(EDIT_ID){ document.title="تعديل التقرير #"+EDIT_REPORT.id; $("caseTitle").textContent="تعديل التقرير #"+EDIT_REPORT.id; await restoreDraft(EDIT_REPORT); }
   else { const d=readDraft(); if(d && await askDraft(d)) await restoreDraft(d); else dropDraft(); }
   $("form").classList.remove("hidden");
-  if(IN_TG&&tg.MainButton){ tg.MainButton.setText(SEND_LABEL); tg.MainButton.show(); tg.MainButton.onClick(send); }
-  else { $("fallbackBtn").textContent=SEND_LABEL; $("fallbackBtn").classList.remove("hidden"); }
-  $("fallbackBtn").addEventListener("click",send);
+  $("sendBtn").textContent=SEND_LABEL; $("dock").classList.remove("hidden");
+  $("sendBtn").addEventListener("click",send);
+  dockAwayWhileTyping();
 }
 boot();
 </script>
