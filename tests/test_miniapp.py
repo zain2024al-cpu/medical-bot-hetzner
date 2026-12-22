@@ -689,7 +689,8 @@ def test_edit_changes_fields_type_and_replaces_group_message(edit_env):
     r = _edit(edit_env, rid, bot, doctor="Dr. Other", action="operation",
               values={"operation_details": "تفاصيل", "operation_name_en": "Bypass"})
     after = _row(edit_env, rid)
-    assert r["ok"] and bot.deleted == [77]
+    assert r["ok"] and r["republished"]
+    assert edit_env.sent[-1]["replace_message"] == {"chat_id": -100, "message_id": 77}
     assert after["medical_action"] == "عملية" and after["doctor_name"] == "Dr. Other"
     assert not after["admission_notes"] and not after["case_status"]     # بقايا النوع السابق أزيلت
     for c in ("report_date", "created_at", "submitted_by_user_id", "translator_id", "has_paper_report"):
@@ -776,3 +777,75 @@ def test_edit_can_correct_report_date(edit_env):
     assert _edit(edit_env, rid, report_date="2026-01-05T09:40")["ok"]
     assert _row(edit_env, rid)["report_date"] == datetime(2026, 1, 5, 9, 40)
     assert edit_env.sent[-1]["report_date"] == "2026-01-05 09:40"
+
+
+# ── التعديل يغيّر رسالة المجموعة نفسها ───────────────────────────────────────
+class GroupBot(EditBot):
+    """يحاكي المجموعة: يقبل تعديل الرسالة أو يرفضه بالسبب المعطى."""
+    def __init__(self, *errors, send_fails=False):
+        super().__init__()
+        self.errors, self.edits, self.send_fails = list(errors), [], send_fails
+
+    async def edit_message_text(self, **kw):
+        if self.errors:
+            raise RuntimeError(self.errors.pop(0))
+        self.edits.append(kw)
+
+    async def send_message(self, chat_id, text, **kw):
+        if self.send_fails and str(chat_id) == "-100":
+            raise RuntimeError("Not enough rights")
+        return await super().send_message(chat_id, text, **kw)
+
+    def group_posts(self):
+        return [m for m in self.msgs if str(m[0]) == "-100"]
+
+
+@pytest.fixture
+def group_env(monkeypatch, request):
+    import services.broadcast_service as bs
+    real = bs.broadcast_new_report                       # قبل أن يستبدله env
+    env = request.getfixturevalue("edit_env")
+    monkeypatch.setattr(bs, "broadcast_new_report", real)
+    monkeypatch.setattr(bs, "REPORTS_GROUP_ID", "-100")
+    monkeypatch.setattr(bs, "ADMIN_IDS", [])
+    monkeypatch.setattr(bs, "is_broadcast_enabled", lambda: True)
+    env.rid = _submit(env, "periodic_followup", _FIRST[1][1])
+    with env.SL() as s:
+        s.get(Report, env.rid).group_message_id = 77
+        s.commit()
+    env.edit = lambda b, **v: _edit(env, env.rid, b, values=v or {"complaint": "معدّلة"})
+    return env
+
+
+def test_edit_updates_the_same_group_message(group_env):
+    bot = GroupBot()
+    r = group_env.edit(bot)
+    assert r["republished"] and len(bot.edits) == 1
+    e = bot.edits[0]
+    assert e["message_id"] == 77 and "معدّلة" in e["text"] and "تقرير معدل" in e["text"]
+    assert not bot.group_posts() and not bot.deleted
+    assert _row(group_env, group_env.rid)["group_message_id"] == 77
+
+
+def test_edit_without_change_or_with_broken_markdown_stays_in_place(group_env):
+    for error, edits in (("Message is not modified", 0), ("Can't parse entities", 1)):
+        bot = GroupBot(error)
+        assert group_env.edit(bot)["republished"]
+        assert len(bot.edits) == edits and not bot.group_posts() and not bot.deleted
+
+
+@pytest.mark.parametrize("long", [False, True])
+def test_edit_falls_back_to_a_new_message_then_deletes_the_old(group_env, long):
+    bot = GroupBot() if long else GroupBot("Message to edit not found")
+    r = group_env.edit(bot, **dict.fromkeys(("complaint", "diagnosis", "decision"), "نص " * 600 if long else "معدّلة"))
+    assert r["republished"] and bot.group_posts() and bot.deleted == [77] and not bot.edits
+    assert _row(group_env, group_env.rid)["group_message_id"] not in (None, 77)
+
+
+def test_failed_group_update_keeps_old_message_and_says_so(group_env):
+    bot = GroupBot("Message can't be edited", send_fails=True)
+    r = group_env.edit(bot)
+    assert r["ok"] and not r["republished"] and "تعذّر" in r["message"]
+    assert not bot.deleted
+    row = _row(group_env, group_env.rid)
+    assert row["group_message_id"] == 77 and row["complaint_text"] == "معدّلة"

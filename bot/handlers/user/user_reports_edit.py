@@ -1417,37 +1417,36 @@ async def handle_republish(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 'is_edit': True  # علامة أن هذا تقرير معدل
             }
             
-            # حذف رسالة المجموعة القديمة قبل نشر النسخة المعدَّلة
-            old_group_message_id = getattr(report, 'group_message_id', None)
-            if old_group_message_id:
-                try:
-                    # ⚠️ مجموعة البطاقة تُشتَقّ من التقرير — انظر
-                    # services/report_groups.py (تشناي في مجموعتها).
-                    from services.report_groups import resolve_report_card_group_id
-                    _GID = resolve_report_card_group_id(report_id)
-                    if _GID:
-                        await context.bot.delete_message(chat_id=_GID, message_id=old_group_message_id)
-                        logger.info(f"✅ تم حذف رسالة المجموعة القديمة {old_group_message_id} للتقرير #{report_id}")
-                except Exception as del_err:
-                    logger.warning(f"⚠️ فشل حذف رسالة المجموعة القديمة {old_group_message_id}: {del_err}")
-                # مسح المعرف القديم حتى لا يُحذف مرة ثانية إذا فشل النشر
-                report.group_message_id = None
-                s.commit()
+            # ✏️ تُعدَّل رسالة المجموعة نفسها في مكانها؛ وإن تعذّر ينشر البثّ
+            # بطاقة جديدة ثم يحذف القديمة (services/broadcast_service.py).
+            if getattr(report, 'group_message_id', None):
+                # ⚠️ مجموعة البطاقة تُشتَقّ من التقرير — انظر
+                # services/report_groups.py (تشناي في مجموعتها).
+                from services.report_groups import resolve_report_card_group_id
+                _GID = resolve_report_card_group_id(report_id)
+                if _GID:
+                    broadcast_data['replace_message'] = {
+                        'chat_id': _GID, 'message_id': report.group_message_id}
 
             # بث التقرير
             try:
                 from services.broadcast_service import broadcast_new_report, format_report_message
-                await broadcast_new_report(context.bot, broadcast_data)
+                result = await broadcast_new_report(context.bot, broadcast_data)
+                if result is None:          # البثّ يبتلع فشل المجموعة ويعيد None
+                    await _reply("⚠️ **التعديل محفوظ، لكن تعذّر تحديثه في المجموعة**\n\n"
+                                 "حاول إعادة النشر بعد قليل.", parse_mode=ParseMode.MARKDOWN)
+                    context.user_data.clear()
+                    return ConversationHandler.END
                 
                 # عرض رسالة نجاح بسيطة للمستخدم
                 try:
                     full_report = format_report_message(broadcast_data)
-                    full_message = "✅ **تم إعادة نشر التقرير بنجاح!**\n\n━━━━━━━━━━━━━━━━━━━━\n\n" + full_report
+                    full_message = "✅ **تم تحديث التقرير في المجموعة**\n\n━━━━━━━━━━━━━━━━━━━━\n\n" + full_report
                     await _reply(full_message, parse_mode=ParseMode.MARKDOWN)
                 except Exception as format_err:
                     logger.warning(f"⚠️ فشل عرض التقرير الكامل: {format_err}")
                     await _reply(
-                        f"✅ **تم إعادة نشر التقرير بنجاح!**\n\n📋 **رقم التقرير:** #{report_id}",
+                        f"✅ **تم تحديث التقرير في المجموعة**\n\n📋 **رقم التقرير:** #{report_id}",
                         parse_mode=ParseMode.MARKDOWN
                     )
 

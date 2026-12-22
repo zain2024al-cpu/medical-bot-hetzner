@@ -2,8 +2,8 @@
 
 load(): تقرير محفوظ ⇒ قيم البطاقة (بصيغة المسودة التي تعرفها الصفحة).
 submit_edit(): قيم البطاقة ⇒ report_tmp ⇒ save_report_to_database على التقرير
-نفسه (_edit_report_id) ⇒ handle_republish الحالية (تحذف رسالة المجموعة
-القديمة وتنشر المعدّلة). لا منطق حفظ أو نشر هنا.
+نفسه (_edit_report_id) ⇒ handle_republish الحالية (تعدّل رسالة المجموعة
+نفسها في مكانها). لا منطق حفظ أو نشر هنا.
 
 ما لا تستطيع البطاقة تمثيله بأمانة (زراعة، صيغ قديمة جداً) يعيد None ⇒ يُفتح
 بشاشة التعديل القديمة بدل أن تضيع منه بيانات.
@@ -333,6 +333,6 @@ async def submit_edit(application, tg_id: int, payload: dict) -> dict:
 
     ctx = SimpleNamespace(user_data={"edit_report_id": report_id}, bot=application.bot)
     await handle_republish(SimpleNamespace(callback_query=query, message=None), ctx)
-    published = any("تم إعادة نشر التقرير" in t for t in out)
+    published = any("تم تحديث التقرير في المجموعة" in t for t in out)
     return {"ok": True, "report_id": report_id, "edited": True, "republished": published,
-            "message": "" if published else "حُفظ التعديل، لكن تعذّرت إعادة النشر في المجموعة"}
+            "message": "" if published else "حُفظ التعديل، لكن تعذّر تحديث الرسالة في المجموعة"}

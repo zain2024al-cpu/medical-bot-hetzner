@@ -566,14 +566,14 @@ async function send(){
     if(r&&r.ok){
       published=true; if(!EDIT_ID) dropDraft();
       tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("success");
-      toast(r.edited ? (r.republished ? "✅ تم حفظ التعديل وإعادة نشر التقرير #"+r.report_id : "⚠️ "+r.message) : r.awaiting_files ? "📎 "+r.message : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
+      toast(r.edited ? (r.republished ? "✅ تم حفظ التعديل وتحديث التقرير #"+r.report_id+" في المجموعة" : "⚠️ "+r.message) : r.awaiting_files ? "📎 "+r.message : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
       setTimeout(()=>tg?tg.close():null, 1800); return;
     }
     toast("❌ "+((r&&(r.error||r.message))||"تعذّر الحفظ"), 6000);
   }catch(e){ toast("❌ "+e.message, 6000); }
   sending=false; setBtn(SEND_LABEL,true);
 }
-const SEND_LABEL = EDIT_ID ? "💾 حفظ التعديل وإعادة النشر" : "📤 نشر التقرير";
+const SEND_LABEL = EDIT_ID ? "💾 حفظ التعديل" : "📤 نشر التقرير";
 function setBtn(text,enabled){
   if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText(text); enabled?tg.MainButton.enable():tg.MainButton.disable(); if(!enabled) tg.MainButton.showProgress(); else tg.MainButton.hideProgress(); }
   const b=$("fallbackBtn"); b.textContent=text; b.disabled=!enabled;

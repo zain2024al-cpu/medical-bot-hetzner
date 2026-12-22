@@ -8,6 +8,7 @@ from db.models import Translator
 import io
 from config.settings import ADMIN_IDS, REPORTS_GROUP_ID as _SETTINGS_GROUP_ID, MEDICAL_REPORTS_GROUP_ID as _SETTINGS_MEDICAL_GROUP_ID
 from bot.broadcast_control import is_broadcast_enabled
+from types import SimpleNamespace
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.constants import ParseMode
 from shared.files.filename_builder import build_medical_pdf_filename
@@ -385,6 +386,28 @@ async def send_user_notification(bot: Bot, report_data: dict):
         await bot.send_message(chat_id=user_id, text=text, parse_mode=None)
 
 
+async def _edit_card_in_place(bot: Bot, chat_id, old: dict | None, text: str, reply_markup=None):
+    """يعدّل بطاقة التقرير المنشورة نفسها. None ⇒ تعذّر، والمستدعي ينشر بطاقة
+    جديدة (رسالة محذوفة، أو نص أطول من رسالة واحدة، أو انتقل لمجموعة أخرى)."""
+    if not old or str(old["chat_id"]) != str(chat_id) or len(_split_telegram_message(text)) != 1:
+        return None
+    for parse_mode in (ParseMode.MARKDOWN, None):
+        try:
+            await bot.edit_message_text(
+                chat_id=chat_id, message_id=old["message_id"], text=_split_telegram_message(text)[0],
+                parse_mode=parse_mode, reply_markup=reply_markup)
+        except Exception as e:
+            reason = str(e).lower()
+            if "not modified" not in reason:
+                logger.warning(f"⚠️ تعذّر تعديل بطاقة المجموعة {old['message_id']}: {e}")
+                if parse_mode and "parse" in reason:
+                    continue                    # رموز Markdown مكسورة ⇒ بلا تنسيق
+                return None
+        logger.info(f"✏️ عُدّلت بطاقة المجموعة {old['message_id']} في مكانها")
+        return SimpleNamespace(message_id=old["message_id"])
+    return None
+
+
 async def broadcast_new_report(bot: Bot, report_data: dict):
     """
     بث تقرير جديد - محسّن للأداء العالي
@@ -496,9 +519,13 @@ async def broadcast_new_report(bot: Bot, report_data: dict):
             group_message_id = None
             send_success = False
             
+            # ✏️ تقرير معدَّل ⇒ البطاقة نفسها في مكانها؛ وإلا بطاقة جديدة
+            old_card = report_data.get('replace_message')
+            edited_card = await _edit_card_in_place(bot, REPORTS_GROUP_ID, old_card, message, reply_markup)
+
             # المحاولة الأولى: مع Markdown
             try:
-                sent_message = await _send_message_in_chunks(
+                sent_message = edited_card or await _send_message_in_chunks(
                     bot=bot,
                     chat_id=REPORTS_GROUP_ID,
                     text=message,
@@ -564,6 +591,13 @@ async def broadcast_new_report(bot: Bot, report_data: dict):
             if not send_success:
                 logger.error(f"❌ broadcast_new_report: فشل إرسال التقرير للمجموعة بعد جميع المحاولات")
                 raise Exception("فشل إرسال التقرير للمجموعة")
+
+            # القديمة تُحذف بعد نجاح البديلة فقط — لا يختفي التقرير إن فشل النشر
+            if old_card and not edited_card:
+                try:
+                    await bot.delete_message(chat_id=old_card["chat_id"], message_id=old_card["message_id"])
+                except Exception as del_err:
+                    logger.warning(f"⚠️ فشل حذف بطاقة المجموعة القديمة {old_card['message_id']}: {del_err}")
             
             # إرجاع معرف الرسالة لحفظه في قاعدة البيانات
             # ✅ نحافظ على report_id المُستخرج سابقاً (عبر البحث الاحتياطي في DB إن
