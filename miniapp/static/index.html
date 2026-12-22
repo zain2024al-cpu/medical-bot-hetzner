@@ -114,7 +114,7 @@ textarea{min-height:84px;resize:vertical}
   max-width:616px;margin:0 auto;padding:7px;border-radius:25px;border:1px solid var(--glass-edge);background:var(--glass);
   -webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);
   box-shadow:0 14px 34px -14px rgba(6,40,35,.45),inset 0 1px 0 var(--glass-shine);transition:opacity .18s,transform .18s}
-#dock.away{opacity:0;transform:translateY(24px);pointer-events:none;visibility:hidden}
+body:has(.box.open) #dock,#dock.away{opacity:0;transform:translateY(24px);pointer-events:none;visibility:hidden}
 #sendBtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;border:0;border-radius:18px;
   font:600 18px var(--display);color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2))}
 #sendBtn:active{transform:scale(.985)}
