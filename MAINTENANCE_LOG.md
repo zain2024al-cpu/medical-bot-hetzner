@@ -9523,6 +9523,12 @@ Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic
 - المواضع التي سُجّل فيها (قائمة مراجعة لأي نوع قادم): PREDEFINED_ACTIONS (في الآخر)، states، action_type_handlers (٣)، conversation_handler، تقويم new_consult (٩ فروع)، shared.py (٧)، field_registry (٢)، execute_smart_state_action، before_publish (router + treatment_and_endoscopy_edit)، draft/handlers، universal_fallback، user_reports_edit (٤)، broadcast_service (٣)، stats/case_summary/patient_report_pdf.
 - اختبار: `tests/test_anesthesia_consult.py` (يمشي المسار عبر معالجات المحادثة الفعلية).
 
+### 190 — 📢 المغادرون: «نُشرت» والقروب لم يستلم — 2026-12-23
+- **الخلل:** `report_publisher.publish()` كانت تبتلع فشل الإرسال، و`admin_patient_exit._execute` ونموذج المغادرة في الخدمات يكتبان «نُشر» دائماً.
+- **الحل:** `publish()` تعيد None عند الوصول أو سبب الفشل بالعربية؛ الأدمن يرى السبب وزر «🔁 إعادة النشر في القروب» (`pex:repub`، يحتفظ بآخر خطة فقط حتى إعادة تشغيل البوت). ونموذج الخدمات يقول «حُفظ لكنه لم يصل القروب».
+- قروب رُقّي إلى supergroup (`ChatMigrated`) ⇒ يُرسَل للرقم الجديد تلقائياً ويُكتب في السجل لتحديث `GENERAL_SERVICES_GROUP_ID`.
+- اختبار: `tests/test_departures_group_publish.py`.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

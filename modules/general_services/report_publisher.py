@@ -64,6 +64,41 @@ async def _send_text(bot, chat_id, text: str) -> bool:
             return False
 
 
+def _failure_reason(exc) -> str:
+    """سبب مفهوم للأدمن بدل خطأ تيليجرام الخام."""
+    msg = str(exc).lower()
+    if "not enough rights" in msg or "have no rights" in msg or "restricted" in msg:
+        return "البوت موجود في القروب لكن ليست له صلاحية إرسال الرسائل"
+    if "kicked" in msg or "not a member" in msg or "forbidden" in msg:
+        return "البوت ليس عضواً في القروب (أُخرج منه أو لم يُضَف)"
+    if "chat not found" in msg:
+        return "القروب غير موجود — رقمه في إعدادات الخادم غير صحيح أو البوت ليس فيه"
+    return f"خطأ من تيليجرام: {exc}"
+
+
+async def _send_to_group(bot, group_id, text: str) -> tuple:
+    """(معرّف القروب الفعلي، None) عند الوصول، أو (المعرّف، سبب الفشل)."""
+    from telegram.error import ChatMigrated
+    exc = None
+    for kwargs in ({"parse_mode": "Markdown"}, {}):
+        try:
+            await bot.send_message(chat_id=group_id, text=text, **kwargs)
+            return group_id, None
+        except ChatMigrated as moved:
+            # القروب رُقّي إلى supergroup فتغيّر رقمه — الرقم القديم لا يعمل بعدها أبداً
+            logger.warning("[gs_publisher] القروب %s انتقل إلى %s — حدّث الإعداد في config.env",
+                           group_id, moved.new_chat_id)
+            group_id = moved.new_chat_id
+            if await _send_text(bot, group_id, text):
+                return group_id, None
+            exc = moved
+            break
+        except Exception as e:
+            exc = e
+    logger.error(f"[gs_publisher] لم يصل التقرير إلى القروب {group_id}: {exc}")
+    return group_id, _failure_reason(exc)
+
+
 async def _send_private_copies(bot, data: GSPublishData, text: str) -> None:
     notified_user_ids: set[int] = set()
 
@@ -82,20 +117,24 @@ async def _send_private_copies(bot, data: GSPublishData, text: str) -> None:
         await _send_text(bot, data.created_by_id, text)
 
 
-async def publish(bot, data: GSPublishData) -> None:
-    """Publish a GS record to the GS group (+ private copies unless disabled)."""
+async def publish(bot, data: GSPublishData) -> Optional[str]:
+    """Publish a GS record to the GS group (+ private copies unless disabled).
+
+    يُرجِع None إن وصل القروب، وإلا سبب الفشل بالعربية — على المستدعي ألا يقول
+    «نُشر» إلا مع None (بلاغ 2026-12-23: رسالة نجاح والقروب لم يستلم شيئاً).
+    """
     text = _build_text(data)
 
     if data.private_copies:
         await _send_private_copies(bot, data, text)
 
     group_id = _resolve_group_id(data.workflow_type)
-    group_ok = False
+    error = "لم يُضبط رقم القروب في إعدادات الخادم"
     if not group_id:
         logger.warning("[gs_publisher] لا مجموعة مضبوطة لتقارير %s — تُخطّى المجموعة",
                        data.workflow_type)
     else:
-        group_ok = await _send_text(bot, group_id, text)
+        group_id, error = await _send_to_group(bot, group_id, text)
 
         if data.images:
             await _send_images(bot, group_id, data)
@@ -107,10 +146,11 @@ async def publish(bot, data: GSPublishData) -> None:
     # إن لم تستلم التقرير (بوت أُخرج منها، صلاحية نُزعت، مجموعة غير مضبوطة)
     # صارت النسخ الخاصة هي ما يمنع أن يضيع التقرير بصمت — البيانات محفوظة في
     # القاعدة، لكن لا أحد يعلم أنها وصلت.
-    if not data.private_copies and not group_ok:
+    if not data.private_copies and error:
         logger.warning("[gs_publisher] المجموعة لم تستلم تقرير %s — نُسَخ خاصة احتياطية",
                        data.workflow_type)
         await _send_private_copies(bot, data, text)
+    return error
 
 
 def _build_text(data: GSPublishData) -> str:
