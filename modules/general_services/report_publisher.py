@@ -172,10 +172,11 @@ async def _send_images(bot, group_id, data: GSPublishData) -> int:
 
     ⚠️ ما أُرسل للبوت **كملف** (PDF، أو صورة بصيغة ملف) لا يُنشَر إلا كملف:
     تيليجرام يرفض معرّف ملف داخل ألبوم صور فيسقط الألبوم كله. لذلك مجموعتان،
-    وكل ألبوم 10 كحدّ أقصى (حدّ تيليجرام) بلا إسقاط الباقي.
+    وكل ألبوم 10 كحدّ أقصى (حدّ تيليجرام) بلا إسقاط الباقي. التمييز بـ`width` (صفر للملفات) لا
+    بـ`mime_type`: الصورة العادية وصورة-كملف كلتاهما `image/jpeg`.
     """
-    photos = [d["file_id"] for d in data.images if d.get("file_id") and not d.get("mime_type")]
-    docs = [d["file_id"] for d in data.images if d.get("file_id") and d.get("mime_type")]
+    photos = [d["file_id"] for d in data.images if d.get("file_id") and d.get("width")]
+    docs = [d["file_id"] for d in data.images if d.get("file_id") and not d.get("width")]
     caption = f"📎 {data.workflow_icon} {data.workflow_label}"
     failed = 0
     for ids, one, field_name, media_cls in ((photos, bot.send_photo, "photo", InputMediaPhoto),
