@@ -48,7 +48,8 @@ def _user(request) -> int:
 
 
 async def index(request):
-    resp = web.FileResponse(STATIC / "index.html")
+    resp = web.Response(text=(STATIC / "index.html").read_text(encoding="utf-8"),
+                        content_type="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -173,8 +174,17 @@ async def submit(request):
     return web.json_response(result, status=200 if result.get("ok") else 500)
 
 
+@web.middleware
+async def _compress(request, handler):
+    """gzip للصفحة والبيانات — ثلث الحجم على شبكات الجوال البطيئة."""
+    resp = await handler(request)
+    if isinstance(resp, web.Response) and resp.body and len(resp.body) > 1024:
+        resp.enable_compression()
+    return resp
+
+
 def build_app(tg_application) -> web.Application:
-    app = web.Application(client_max_size=MAX_UPLOAD + 1024 * 1024)
+    app = web.Application(client_max_size=MAX_UPLOAD + 1024 * 1024, middlewares=[_compress])
     app[_APP_KEY] = tg_application
     app.router.add_get("/", index)
     app.router.add_get("/api/bootstrap", bootstrap)
