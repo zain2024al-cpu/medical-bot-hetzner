@@ -55,6 +55,11 @@ textarea{min-height:64px;resize:vertical}
 .sect{font-size:17px;font-weight:700;margin:6px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
 .sect .note{font-weight:400}
 .sugg{margin-top:8px;border:1px solid var(--btn);background:none;color:var(--btn);border-radius:18px;padding:7px 14px;font:inherit;font-size:15px}
+.cats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.cat{border:1px solid var(--line);background:var(--sec);color:var(--text);border-radius:12px;padding:12px 8px;font:inherit;font-size:16px;font-weight:600}
+.cat.open{border-color:var(--btn);color:var(--btn);background:color-mix(in srgb,var(--btn) 10%,transparent)}
+.err .cats .cat{border-color:var(--danger)}
+.chips.types{border-width:1px 0 0;border-radius:0;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .row2{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
 .sub{margin-top:8px}
 #draftAsk p{margin:0 0 14px;font-size:16px}
@@ -247,6 +252,33 @@ function MultiChips(host, options, onPick){
 }
 // أرقام فقط، مع قبول الأرقام العربية من لوحة المفاتيح
 function digits(t){ return (t||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/\D/g,""); }
+
+// نوع الإجراء كأزرار تصنيفات: الضغط على التصنيف يُظهر أنواعه تحته أو يخفيها.
+// نفس واجهة Combo (set/setItems/value/label/input/commit) فيمكن التبديل بينهما بـ ACTION_UI.
+const ACTION_UI = "buttons";      // "buttons" أو "list"
+function CategoryButtons(host, opt){
+  const TOP="⭐ الأكثر معك";
+  const self={value:null,label:"",host,input:{value:"",disabled:false},commit(){}}; let items=[], top=[], openCat=null;
+  const lab=el("label","l",opt.label+" "); lab.append(el("span","req","*"));
+  const cats=el("div","cats"), types=el("div","chips types hidden");
+  host.append(lab,cats,types,el("div","emsg","اختر "+opt.label.replace(/^\S+\s/,"")));
+  const of=(c)=>c===TOP?top.map(v=>items.find(i=>i.value===v)).filter(Boolean):items.filter(i=>i.group===c);
+  function draw(){
+    cats.innerHTML=""; types.innerHTML="";
+    (top.length?[TOP]:[]).concat([...new Set(items.map(i=>i.group))]).forEach(c=>{
+      const b=el("button","cat"+(c===openCat?" open":""),c); b.type="button"; b.setAttribute("aria-expanded",c===openCat);
+      b.addEventListener("click",()=>{ openCat=openCat===c?null:c; draw(); }); cats.append(b); });
+    // عند إخفاء التصنيف يبقى النوع المختار ظاهراً
+    const list=openCat?of(openCat):items.filter(i=>i.value===self.value);
+    list.forEach(it=>{ const b=el("button","chip"+(it.value===self.value?" on":""),it.label); b.type="button";
+      b.addEventListener("click",()=>{ if(it.value===self.value) return; self.set(it.value,it.label); opt.onChange&&opt.onChange(it); saveDraft(); }); types.append(b); });
+    types.classList.toggle("hidden",!list.length);
+  }
+  self.set=(v,l)=>{ self.value=v; self.label=v==null?"":l||String(v); host.classList.remove("err");
+    const it=items.find(i=>i.value===v); if(it&&!(openCat&&of(openCat).includes(it))) openCat=it.group; draw(); };
+  self.setItems=(i,t)=>{ items=i; top=t||[]; draw(); };
+  return self;
+}
 
 // ── الحالة ───────────────────────────────────────────────────────────────────
 let B=null, deptItems=[], C={}, plans={}, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false, sending=false, published=false;
@@ -534,7 +566,7 @@ async function boot(){
   C.translator=Combo($("f-translator"),{label:"👤 المترجم",required:false,topTitle:"أنت"});
   C.translator.setItems(B.translators.map(n=>({value:n,label:n})), B.me?[B.me]:[]);
   if(B.me) C.translator.set(B.me);
-  C.action=Combo($("f-action"),{label:"📋 نوع الإجراء",required:true,tall:true,placeholder:"اكتب أو افتح القائمة…",
+  C.action=(ACTION_UI==="buttons"?CategoryButtons:Combo)($("f-action"),{label:"📋 نوع الإجراء",required:true,tall:true,placeholder:"اكتب أو افتح القائمة…",
     onChange:(it)=>{ renderAction(it?it.value:null); loadPlans(); }});
   C.action.setItems(B.schema.actions.map(a=>({value:a.key,label:a.label,group:a.group,search:a.label+" "+(a.search||"")})), B.top_actions);
   gateChips=Chips($("gateChips"),B.schema.gate,(v)=>onGate(v));
