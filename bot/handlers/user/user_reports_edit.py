@@ -136,6 +136,7 @@ def test_editable_fields_mapping():
         ('جلسات غسيل الكلى', 3),
         ('معاملة الزراعة', 7),
         ('المناظير', 8),
+        ('استشارة التخدير', 7),
         ('نوع غير معروف', 4),
     ]
 
@@ -174,7 +175,7 @@ def test_editable_fields_mapping():
 # ===========================================================================
 _COMPOSITE_DECISION_ACTIONS = {
     'استشارة جديدة', 'طوارئ', 'متابعة', 'متابعة في الرقود',
-    'مراجعة / عودة دورية', 'استشارة أخيرة',
+    'مراجعة / عودة دورية', 'استشارة أخيرة', 'استشارة التخدير',
 }
 
 # بدايات المقاطع المعروفة داخل doctor_decision — تُستخدَم لتمييز النص
@@ -859,6 +860,10 @@ async def handle_report_selection(update: Update, context: ContextTypes.DEFAULT_
                 except Exception as e:
                     logger.warning(f"⚠️ فشل استخراج حقول استشارة مع قرار عملية: {e}")
 
+            if medical_action_for_extraction == 'استشارة التخدير':
+                extracted_decision = _clean_decision or "لا يوجد"
+                extracted_tests = medications_value
+
             logger.info(f"✅ [EDIT] استخراج الحقول - medical_action: {medical_action_for_extraction}")
             logger.info(f"✅ [EDIT] operation_details: {extracted_operation_details[:50] if extracted_operation_details else 'None'}...")
             logger.info(f"✅ [EDIT] therapy_details: {extracted_therapy_details[:50] if extracted_therapy_details else 'None'}...")
@@ -1292,7 +1297,7 @@ async def handle_republish(update: Update, context: ContextTypes.DEFAULT_TYPE):
             extracted_decision_for_broadcast = ''
             dd = report.doctor_decision or ''
             action = report.medical_action or ''
-            if action in ['استشارة جديدة', 'متابعة', 'متابعة في الرقود', 'مراجعة / عودة دورية', 'طوارئ', 'استشارة أخيرة']:
+            if action in ['استشارة جديدة', 'متابعة', 'متابعة في الرقود', 'مراجعة / عودة دورية', 'طوارئ', 'استشارة أخيرة', 'استشارة التخدير']:
                 if 'قرار الطبيب:' in dd:
                     extracted_decision_for_broadcast = dd.split('قرار الطبيب:', 1)[1].split('\n\n')[0].strip()
                 # ✅ نص حرّ بلا علامة «قرار الطبيب:» (تقارير تضرّرت سابقاً
@@ -2457,7 +2462,7 @@ async def save_edit_to_database(query, context):
         # وهمية غير موجودة كعمود Report، لا تُحفَظ إطلاقاً) — التعديل يختفي
         # صامتاً عند إعادة النشر (أحد الأخطاء الخمسة المكتشفة أثناء تدقيق
         # الأنواع الـ17 مقابل field_registry.py).
-        elif field_name == 'tests' and report.medical_action == 'استشارة جديدة':
+        elif field_name == 'tests' and report.medical_action in ('استشارة جديدة', 'استشارة التخدير'):
             report.medications = new_value
             current_data = context.user_data.get('current_report_data', {})
             current_data['tests'] = new_value

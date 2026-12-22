@@ -483,7 +483,8 @@ async def route_edit_field_input(update: Update, context: ContextTypes.DEFAULT_T
                     "تأجيل موعد": "appointment_reschedule",
                     "حجز موعد": "appointment_reschedule",
                     "علاج طبيعي وإعادة تأهيل": "rehab_physical",
-                    "جلسة إشعاعي": "radiation_therapy"
+                    "جلسة إشعاعي": "radiation_therapy",
+                    "استشارة التخدير": "anesthesia_consult"
                 }
                 flow_type = action_to_flow.get(medical_action)
                 if flow_type:

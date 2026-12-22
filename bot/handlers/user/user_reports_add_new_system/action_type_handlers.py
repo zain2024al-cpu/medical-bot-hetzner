@@ -43,6 +43,7 @@ def _get_action_routing():
             start_dialysis_flow,
         )
         from .flows.transplant import start_transplant_flow
+        from .flows.anesthesia_consult import start_anesthesia_consult_flow
         logger.debug(f"✅ start_radiation_therapy_flow imported successfully: {start_radiation_therapy_flow}")
     except ImportError as e:
         logger.error(f"❌ Error importing flow functions: {e}")
@@ -56,6 +57,7 @@ def _get_action_routing():
         FINAL_CONSULT_DIAGNOSIS, DISCHARGE_TYPE, REHAB_TYPE, RADIOLOGY_TYPE,
         APP_RESCHEDULE_REASON, RADIATION_THERAPY_TYPE, ENDOSCOPY_COMPLAINT,
         CHEMO_CYCLES_TOTAL, TREATMENT_PLAN_SETUP, TRANSPLANT_TYPE,
+        ANESTHESIA_DECISION,
     )
     
     routing_dict = {
@@ -159,6 +161,11 @@ def _get_action_routing():
             "flow": start_transplant_flow,
             "pre_process": None
         },
+        "استشارة التخدير": {
+            "state": ANESTHESIA_DECISION,
+            "flow": start_anesthesia_consult_flow,
+            "pre_process": None
+        },
     }
 
     return routing_dict
@@ -174,6 +181,7 @@ ACTION_CATEGORIES = [
         ("مراجعة / عودة دورية",    "🔄", "عودة دورية"),
         ("استشارة أخيرة",         "✅", "استشارة أخيرة"),
         ("استشارة مع قرار عملية",  "📄", "استشارة مع قرار عملية"),
+        ("استشارة التخدير",       "💉", "استشارة التخدير"),
     ]),
     ("admission", "🏥 الترقيد والعمليات", [
         ("ترقيد",                "🛏️", "ترقيد"),
@@ -558,6 +566,7 @@ async def handle_action_type_choice(update: Update, context: ContextTypes.DEFAUL
             "العلاج الموجه": "treatment_targeted",
             "العلاج المناعي": "treatment_immuno",
             "جلسات غسيل الكلى": "treatment_dialysis",
+            "استشارة التخدير": "anesthesia_consult",
         }
         flow_type = action_to_flow_type.get(action_name, "new_consult")
 

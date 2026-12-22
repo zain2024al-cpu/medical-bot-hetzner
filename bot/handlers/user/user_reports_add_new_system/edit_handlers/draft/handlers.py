@@ -473,7 +473,8 @@ VALID_FLOW_TYPES = [
     "new_consult", "followup", "periodic_followup", "inpatient_followup",
     "emergency", "admission", "surgery_consult", "operation", "final_consult",
     "discharge", "rehab_physical", "rehab_device", "device",
-    "radiology", "appointment_reschedule", "radiation_therapy"
+    "radiology", "appointment_reschedule", "radiation_therapy",
+    "anesthesia_consult"
 ]
 
 async def handle_back_to_summary(update: Update, context: ContextTypes.DEFAULT_TYPE):

@@ -152,6 +152,11 @@ REPORT_FIELD_REGISTRY: dict[str, list[FieldDef]] = {
         _f("endoscopy_procedures", "🔧 الإجراءات التي تمت أثناء المنظار"),
         _f("notes", "📝 ملاحظات"),
     ),
+    "anesthesia_consult": _with_followup_and_gate(
+        _f("decision", "📝 قرار الطبيب", db_column="doctor_decision"),
+        _f("notes", "📝 ملاحظات"),
+        _f("tests", "🧪 الفحوصات", db_column="medications"),
+    ),
     "radiation_therapy": _with_followup_and_gate(
         _f("radiation_therapy_type", "☢️ نوع الإشعاعي"),
         _f("radiation_therapy_recommendations", "📝 ملاحظات / توصيات"),
@@ -323,6 +328,7 @@ def resolve_flow_type_from_medical_action(medical_action: str) -> str:
         "جلسات غسيل الكلى": "treatment_dialysis",
         "معاملة الزراعة": "transplant",
         "المناظير": "endoscopy",
+        "استشارة التخدير": "anesthesia_consult",
     }
     return direct_map.get(action, "")
 

@@ -62,6 +62,8 @@ from .states import (
     ENDOSCOPY_PROCEDURES, ENDOSCOPY_PROCEDURES_OTHER, ENDOSCOPY_NOTES,
     ENDOSCOPY_FOLLOWUP_DATE, ENDOSCOPY_FOLLOWUP_REASON,
     ENDOSCOPY_TRANSLATOR, ENDOSCOPY_CONFIRM,
+    ANESTHESIA_DECISION, ANESTHESIA_NOTES, ANESTHESIA_TESTS, ANESTHESIA_FOLLOWUP_ASK,
+    ANESTHESIA_FOLLOWUP_DATE, ANESTHESIA_FOLLOWUP_REASON, ANESTHESIA_TRANSLATOR, ANESTHESIA_CONFIRM,
 )
 from .utils import _nav_buttons
 from .flows.oncology_plan import PLAN_STATES as _PLAN_STATES
@@ -209,6 +211,13 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
         ENDOSCOPY_FOLLOWUP_REASON:       'FOLLOWUP_REASON',
         ENDOSCOPY_TRANSLATOR:            'TRANSLATOR',
         ENDOSCOPY_CONFIRM:               'CONFIRM',
+        # شاشتا الفحوصات و«هل يوجد تاريخ عودة؟» لهما أزرار خاصة ⇒ فرع مخصَّص أدناه
+        ANESTHESIA_DECISION:             'DECISION',
+        ANESTHESIA_NOTES:                'NOTES',
+        ANESTHESIA_FOLLOWUP_DATE:        'FOLLOWUP_DATE',
+        ANESTHESIA_FOLLOWUP_REASON:      'FOLLOWUP_REASON',
+        ANESTHESIA_TRANSLATOR:           'TRANSLATOR',
+        ANESTHESIA_CONFIRM:              'CONFIRM',
     }
 
     if isinstance(target_step, int):
@@ -971,6 +980,15 @@ async def execute_smart_state_action(target_step, flow_type, update, context):
                 reply_markup=_nav_buttons(show_back=True),
                 parse_mode="Markdown"
             )
+            return target_step
+
+        elif target_step in (ANESTHESIA_TESTS, ANESTHESIA_FOLLOWUP_ASK):
+            from .flows import anesthesia_consult as an
+            text, keyboard = (
+                (an.TESTS_TEXT, an.tests_keyboard()) if target_step == ANESTHESIA_TESTS
+                else (an.FOLLOWUP_ASK_TEXT, an.followup_ask_keyboard())
+            )
+            await update.callback_query.edit_message_text(text, reply_markup=keyboard, parse_mode="Markdown")
             return target_step
 
         elif target_step == "MEDICAL_REPORT_ASK":

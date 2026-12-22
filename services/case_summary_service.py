@@ -69,6 +69,7 @@ _ACTION_GROUP = {
     "استشارة":                    "clinical",
     "استشارة مع قرار عملية":      "clinical",
     "استشارة أخيرة":              "clinical",
+    "استشارة التخدير":            "clinical",
     "مراجعة / عودة دورية":        "clinical",
     "متابعة في الرقود":           "admission",
     "ترقيد":                      "admission",
