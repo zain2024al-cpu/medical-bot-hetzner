@@ -223,7 +223,7 @@ def build_app(tg_application) -> web.Application:
 
 
 async def start(tg_application) -> web.AppRunner | None:
-    from miniapp.handlers import miniapp_url
+    from miniapp.handlers import miniapp_url, set_menu_buttons
     if not miniapp_url():
         return None
     port = int(os.getenv("MINIAPP_PORT", "8080"))
@@ -232,4 +232,5 @@ async def start(tg_application) -> web.AppRunner | None:
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     logger.info("[miniapp] serving on http://%s:%s  public=%s", host, port, miniapp_url())
+    await set_menu_buttons(tg_application.bot)
     return runner

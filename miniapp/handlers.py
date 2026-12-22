@@ -1,13 +1,16 @@
 """معالجات المحادثة الخاصة بالـ Mini App:
 
-• /card وزر القائمة — يفتحان نموذج التقرير (للمختبِرين).
+• زر «تقرير جديد» بجانب خانة الكتابة — يفتح البطاقة مباشرة (للمختبِرين).
+• /card وزر لوحة المفاتيح — رد فيه زر يفتحها.
 • زر التقرير في قائمة «تعديل التقارير» يفتحه في البطاقة نفسها.
 """
 from __future__ import annotations
 
 import logging
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
+from telegram import (
+    InlineKeyboardButton, InlineKeyboardMarkup, MenuButtonWebApp, Update, WebAppInfo,
+)
 from telegram.ext import (
     ApplicationHandlerStop, CommandHandler, ContextTypes, MessageHandler, filters,
 )
@@ -54,6 +57,28 @@ def edit_button(report, tg_id: int, title: str) -> InlineKeyboardButton | None:
                                 web_app=WebAppInfo(url=f"{miniapp_url()}/?edit={report.id}"))
 
 
+async def set_menu_button(bot, tg_id: int) -> bool:
+    """زر ثابت بجانب خانة الكتابة يفتح البطاقة بضغطة واحدة.
+
+    زر لوحة المفاتيح لا يصلح لذلك: تيليجرام يفتح الصفحة منه بلا initData، فلا
+    تُعرف هوية المترجم. زر القائمة يرسلها موقَّعة كالزر الداخلي."""
+    try:
+        await bot.set_chat_menu_button(chat_id=tg_id, menu_button=MenuButtonWebApp(
+            text="تقرير جديد", web_app=WebAppInfo(url=miniapp_url() + "/")))
+        return True
+    except Exception as e:                       # لم يفتح البوت بعد، أو انقطاع
+        logger.info("[miniapp] menu button not set for %s: %s", tg_id, e)
+        return False
+
+
+async def set_menu_buttons(bot) -> None:
+    """عند الإقلاع، لكل مختبِر مذكور بالاسم (لا عند «*»)."""
+    import os
+    for raw in (os.getenv("MINIAPP_TESTERS") or "").split(","):
+        if raw.strip().isdecimal():
+            await set_menu_button(bot, int(raw))
+
+
 async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if not is_tester(uid):
@@ -64,6 +89,7 @@ async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "📝 فتح نموذج التقرير", web_app=WebAppInfo(url=miniapp_url() + "/"))]]),
         parse_mode="Markdown",
     )
+    await set_menu_button(context.bot, uid)
     raise ApplicationHandlerStop
 
 

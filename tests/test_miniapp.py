@@ -819,3 +819,21 @@ def test_failed_group_update_keeps_old_message_and_says_so(group_env):
     assert not bot.deleted
     row = _row(group_env, group_env.rid)
     assert row["group_message_id"] == 77 and row["complaint_text"] == "معدّلة"
+
+
+def test_menu_button_opens_card_for_named_testers_only(monkeypatch):
+    from miniapp import handlers
+    monkeypatch.setenv("MINIAPP_URL", "https://example.test")
+    calls = []
+
+    class Bot:
+        async def set_chat_menu_button(self, chat_id, menu_button):
+            if chat_id == 5:
+                raise RuntimeError("Chat not found")          # لا يوقف الإقلاع
+            calls.append((chat_id, menu_button.web_app.url))
+    monkeypatch.setenv("MINIAPP_TESTERS", "5, 7")
+    asyncio.run(handlers.set_menu_buttons(Bot()))
+    assert calls == [(7, "https://example.test/")]
+    monkeypatch.setenv("MINIAPP_TESTERS", "*")
+    asyncio.run(handlers.set_menu_buttons(Bot()))
+    assert len(calls) == 1
