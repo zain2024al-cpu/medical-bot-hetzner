@@ -240,13 +240,20 @@ def build_review(session: DepartureSession) -> tuple[str, InlineKeyboardMarkup]:
 
 # ── Terminal screens ──────────────────────────────────────────────────────────
 
-def build_success(record_id: int, hospital_label: str) -> tuple[str, InlineKeyboardMarkup]:
+def build_success(record_id: int, hospital_label: str, publish_error=None) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         f"✅ *تم حفظ ونشر تقرير المغادرة بنجاح*\n\n"
         f"رقم التقرير: `#{record_id}`\n"
         f"الجهة الموصلة: {hospital_label}\n\n"
         f"📤 تم إرسال التقرير للمسؤولين."
     )
+    if publish_error:
+        from telegram.helpers import escape_markdown
+        text = (
+            f"✅ *تم حفظ تقرير المغادرة*  `#{record_id}`\n"
+            f"الجهة الموصلة: {hospital_label}\n\n"
+            f"⚠️ *لكنه لم يصل إلى القروب*\nالسبب: {escape_markdown(publish_error)}"
+        )
     kb = InlineKeyboardMarkup([
         [InlineKeyboardButton("➕ مغادرة جديدة",    callback_data=f"{GSD}:start")],
         [InlineKeyboardButton("🔧 الخدمات العامة",  callback_data=f"{GS}:main")],

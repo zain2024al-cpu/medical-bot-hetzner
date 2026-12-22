@@ -284,11 +284,13 @@ def build_travel_plan_body(s: dict) -> list[str]:
     return body
 
 
-async def _publish_travel(bot, s: dict, by_id, by_name) -> None:
-    """✈️ خطة السفر — منشور واحد للرحلة في قروب المغادرين (الوفاة لا تُنشر)."""
+async def _publish_travel(bot, s: dict, by_id, by_name):
+    """✈️ خطة السفر — منشور واحد للرحلة في قروب المغادرين (الوفاة لا تُنشر).
+
+    None = وصل القروب، وإلا سبب الفشل."""
     try:
         from modules.general_services.report_publisher import GSPublishData, publish
-        await publish(bot=bot, data=GSPublishData(
+        return await publish(bot=bot, data=GSPublishData(
             workflow_type="departures",
             workflow_label="خطة السفر",
             workflow_icon="✈️",
@@ -300,6 +302,35 @@ async def _publish_travel(bot, s: dict, by_id, by_name) -> None:
         ))
     except Exception as exc:
         logger.error(f"[pex] فشل نشر خطة السفر: {exc}", exc_info=True)
+        return "خطأ غير متوقع أثناء النشر"
+
+
+_UNPUBLISHED_KEY = "_pex_unpublished"      # آخر خطة لم تصل القروب — لزر «إعادة النشر»
+_REPUB_ROW = [InlineKeyboardButton("🔁 إعادة النشر في القروب", callback_data="pex:repub")]
+
+
+def _not_published_text(reason: str) -> str:
+    return ("⚠️ **لم تصل «خطة السفر» إلى قروب المغادرين**\n"
+            f"السبب: {_esc(reason)}\n"
+            "بعد إصلاح السبب اضغط «🔁 إعادة النشر».")
+
+
+async def _republish(query, update, context):
+    s = context.user_data.get(_UNPUBLISHED_KEY)
+    if not s:
+        await query.answer("ℹ️ لا توجد خطة بانتظار النشر", show_alert=True)
+        return
+    await query.answer()
+    user = update.effective_user
+    reason = await _publish_travel(context.bot, s, user.id, user.full_name)
+    back = [InlineKeyboardButton("🔙 رجوع", callback_data="parch:menu")]
+    if reason:
+        # الوقت يجعل النص مختلفاً، وإلا رفض تيليجرام التعديل («message is not modified»)
+        text = f"{_not_published_text(reason)}\n🕐 آخر محاولة: {datetime.now():%H:%M:%S}"
+        await query.edit_message_text(text, reply_markup=_kb([_REPUB_ROW, back]), parse_mode=ParseMode.MARKDOWN)
+        return
+    context.user_data.pop(_UNPUBLISHED_KEY, None)
+    await query.edit_message_text("📢 نُشرت «خطة السفر» في قروب المغادرين.", reply_markup=_kb([back]))
 
 
 def _exit_note(s: dict) -> str:
@@ -352,6 +383,10 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
              "companions": [], "sel": []}
         _load_companions(s)
         await _show(query, s, context)
+        return
+
+    if action == "repub":
+        await _republish(query, update, context)
         return
 
     if action == "undoask":
@@ -470,10 +505,15 @@ async def _execute(query, s: dict, update, context):
             reply_markup=_kb([[InlineKeyboardButton("🔙 رجوع", callback_data="parch:menu")]]),
         )
         return
-    published = ""
+    published, retry = "", []
     if _traveled(s):
-        await _publish_travel(context.bot, s, by_id, by_name)
-        published = "\n📢 نُشرت «خطة السفر» في قروب المغادرين."
+        reason = await _publish_travel(context.bot, s, by_id, by_name)
+        if reason:
+            context.user_data[_UNPUBLISHED_KEY] = s
+            published, retry = f"\n\n{_not_published_text(reason)}", [_REPUB_ROW]
+        else:
+            context.user_data.pop(_UNPUBLISHED_KEY, None)
+            published = "\n📢 نُشرت «خطة السفر» في قروب المغادرين."
     t = s["exit_type"]
     fail_txt = f"\n⚠️ تعذّر: {_esc('، '.join(failed))}" if failed else ""
     await query.edit_message_text(
@@ -481,7 +521,7 @@ async def _execute(query, s: dict, update, context):
         f"📅 {_fmt_date(s['exit_date'])}\n"
         f"🪪 جُمِّد في الإقامة: {frozen}\n"
         f"⏳ ظهروا في بوت الخدمات بانتظار توثيق المغادرة.{published}{fail_txt}",
-        reply_markup=_kb([
+        reply_markup=_kb(retry + [
             [InlineKeyboardButton("🚪 تسجيل آخر", callback_data=f"parch:pick:{s.get('page', 0)}")],
             [InlineKeyboardButton("🔙 رجوع", callback_data="parch:menu")],
         ]),

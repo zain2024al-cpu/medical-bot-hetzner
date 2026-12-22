@@ -463,7 +463,7 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
             text, kb = build_success(saved.record_id, saved.hospital_label)
             await _safe_edit(update, text, kb)
             return
-        await _publish(
+        publish_error = await _publish(
             bot=context.bot,
             data=GSPublishData(
                 workflow_type="departures",
@@ -478,7 +478,7 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         )
 
         DepartureSession.clear(context.user_data)
-        text, kb = build_success(saved.record_id, saved.hospital_label)
+        text, kb = build_success(saved.record_id, saved.hospital_label, publish_error)
         await _safe_edit(update, text, kb)
         return
 
