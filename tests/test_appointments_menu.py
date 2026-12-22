@@ -60,8 +60,8 @@ def test_appointments_category_groups_both_actions():
     sub_cbs = _cbs(sub)
     assert f"action_idx:{resch_idx}" in sub_cbs
     assert f"action_idx:{PREDEFINED_ACTIONS.index('حجز موعد')}" in sub_cbs
-    # حجز موعد في آخر القائمة ⇒ فهارس الأزرار القديمة لم تتغيّر
-    assert PREDEFINED_ACTIONS[-1] == "حجز موعد"
+    # أي نوع جديد يُضاف بعده ⇒ فهارس الأزرار القديمة لا تتغيّر
+    assert PREDEFINED_ACTIONS.index("حجز موعد") == 19
 
 
 def test_reschedule_start_shows_cause_buttons():
