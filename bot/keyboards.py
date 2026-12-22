@@ -40,6 +40,14 @@ def _with_miniapp_row(rows, tg_user_id=None):
         return rows
 
 
+def _user_markup(rows, tg_user_id=None) -> ReplyKeyboardMarkup:
+    """لوحة المترجم. لمن يستعمل البطاقة تبقى ثابتة (is_persistent): الهاتف
+    يطوي اللوحة بعد إغلاق الـ Mini App فتبدو الأزرار مختفية."""
+    with_card = _with_miniapp_row(rows, tg_user_id)
+    return ReplyKeyboardMarkup(with_card, resize_keyboard=True, one_time_keyboard=False,
+                               is_persistent=with_card is not rows)
+
+
 # ✅ لوحة المستخدم الرئيسية الثابتة — احتياطية عند عدم وجود سجلات وصول
 # This is the TRANSLATOR fallback keyboard only.
 # Healthcare buttons are NOT included here: they appear via dynamic_user_kb()
@@ -51,11 +59,7 @@ def user_main_kb(tg_user_id=None):
         ["✏️ تعديل التقارير", "📅 جدول اليوم"],
         ["🗓️ الدوام", "🚀 ابدأ"],
     ]
-    return ReplyKeyboardMarkup(
-        _with_miniapp_row(keyboard, tg_user_id),
-        resize_keyboard=True,
-        one_time_keyboard=False
-    )
+    return _user_markup(keyboard, tg_user_id)
 
 
 def dynamic_user_kb(tg_user_id: int) -> ReplyKeyboardMarkup:
@@ -89,8 +93,7 @@ def dynamic_user_kb(tg_user_id: int) -> ReplyKeyboardMarkup:
         if not rows:
             return user_main_kb(tg_user_id)
 
-        return ReplyKeyboardMarkup(_with_miniapp_row(rows, tg_user_id),
-                                   resize_keyboard=True, one_time_keyboard=False)
+        return _user_markup(rows, tg_user_id)
     except Exception as exc:
         import logging
         logging.getLogger(__name__).error(

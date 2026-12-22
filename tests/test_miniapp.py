@@ -218,6 +218,7 @@ def test_keyboard_button_only_for_testers(monkeypatch):
     monkeypatch.setenv("MINIAPP_TESTERS", str(UID))
     assert texts(user_main_kb(UID))[0] == "📝 تقرير جديد (بطاقة)"
     assert "📝 تقرير جديد (بطاقة)" not in texts(user_main_kb(999))
+    assert user_main_kb(UID).is_persistent and not user_main_kb(999).is_persistent
 
 
 # ── رفع ملفات التقرير الطبي من النموذج مباشرة ────────────────────────────────
