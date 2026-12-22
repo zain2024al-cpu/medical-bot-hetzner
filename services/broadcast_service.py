@@ -1481,7 +1481,7 @@ def _build_general_fields(data: dict) -> list:
     # - عملية، علاج طبيعي، أجهزة تعويضية، ترقيد، خروج من المستشفى
     flows_with_decision = [
         'استشارة جديدة', 'متابعة في الرقود', 'مراجعة / عودة دورية',
-        'طوارئ', 'استشارة مع قرار عملية', 'استشارة أخيرة'
+        'طوارئ', 'استشارة مع قرار عملية', 'استشارة أخيرة', 'استشارة التخدير'
     ]
     flows_without_decision = [
         'عملية', 'علاج طبيعي', 'علاج طبيعي وإعادة تأهيل', 'أجهزة تعويضية', 'ترقيد',
@@ -1510,6 +1510,13 @@ def _build_general_fields(data: dict) -> list:
             else:
                 lines.append(f"📝 **قرار الطبيب:**")
             lines.append(escape_markdown(str(decision)))
+            lines.append("")
+
+    if medical_action == 'استشارة التخدير':
+        notes = str(data.get('notes') or '').strip()
+        if notes and notes != 'لا يوجد':
+            lines.append("📝 **ملاحظات:**")
+            lines.append(escape_markdown(notes))
             lines.append("")
 
     # ✅ حالة الحالة (إذا كانت موجودة)
@@ -1544,8 +1551,8 @@ def _build_general_fields(data: dict) -> list:
             lines.append(f"🏥 **رقم الغرفة والطابق:** {escape_markdown(str(room_info).strip())}")
             lines.append("")
     
-    # ✅ الفحوصات المطلوبة (لـ new_consult فقط)
-    if medical_action == 'استشارة جديدة':
+    # ✅ الفحوصات المطلوبة
+    if medical_action in ('استشارة جديدة', 'استشارة التخدير'):
         tests = data.get('tests') or data.get('medications') or ''
         if tests and str(tests).strip() and str(tests).strip() != 'لا يوجد':
             tests_text = str(tests).strip()

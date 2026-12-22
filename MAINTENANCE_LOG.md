@@ -9516,6 +9516,13 @@ Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic
 - زر النشر: `#dock` الزجاجي داخل الصفحة بدل MainButton (شريط تيليجرام مصمت لا يقبل الشفافية)؛ يختفي ما دامت لوحة مفاتيح الهاتف مفتوحة (`dockAwayWhileTyping`).
 - الأنواع: كل الأنواع أعلاه. معاينة: `scripts/miniapp_preview.py`. دليل التجربة: `miniapp/TESTING_AR.md`. اختبار: `tests/test_miniapp.py`.
 
+### 189 — 💉 نوع إجراء جديد «استشارة التخدير» — 2026-12-23
+- ضمن «🩺 الاستشارات»، `current_flow="anesthesia_consult"`، الملف `flows/anesthesia_consult.py`، الحالات 149–156. قسم «التخدير» موجود أصلاً في `shared/departments.py`.
+- الترتيب: قرار الطبيب ⇐ ملاحظات ⇐ فحوصات (اختيارية) ⇐ «هل يوجد تاريخ عودة؟» نعم (تقويم+وقت+سبب) / لا ⇐ بوابة التقرير ⇐ المترجم. الفحوصات في عمود `medications`، والقرار مقطع في `doctor_decision`.
+- أول مسار بتاريخ عودة اختياري: «لا» ⇒ `followup_date=None` و`followup_reason="لا يوجد"` ولا يظهر السطران في المجموعة.
+- المواضع التي سُجّل فيها (قائمة مراجعة لأي نوع قادم): PREDEFINED_ACTIONS (في الآخر)، states، action_type_handlers (٣)، conversation_handler، تقويم new_consult (٩ فروع)، shared.py (٧)، field_registry (٢)، execute_smart_state_action، before_publish (router + treatment_and_endoscopy_edit)، draft/handlers، universal_fallback، user_reports_edit (٤)، broadcast_service (٣)، stats/case_summary/patient_report_pdf.
+- اختبار: `tests/test_anesthesia_consult.py` (يمشي المسار عبر معالجات المحادثة الفعلية).
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

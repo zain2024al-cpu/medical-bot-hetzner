@@ -30,9 +30,12 @@ except ImportError:
 TREATMENT_AND_ENDOSCOPY_FLOWS = {
     "treatment_chemo", "treatment_targeted", "treatment_immuno",
     "treatment_dialysis", "treatment_combined", "endoscopy", "transplant",
+    "anesthesia_consult",
 }
 
 _FIELD_NAMES = {
+    "decision":          "📝 قرار الطبيب",
+    "tests":             "🧪 الفحوصات",
     "complaint":         "💬 شكوى المريض",
     "complaint_text":    "💬 شكوى المريض",
     "notes":             "📝 ملاحظات",

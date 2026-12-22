@@ -60,6 +60,7 @@ KNOWN_CALLBACKS = [
     r"^rehab",
     r"^radiology",
     r"^app_reschedule",
+    r"^anesthesia:",
     r"^flow_",
     r"^save_report",
     r"^edit_before_save",

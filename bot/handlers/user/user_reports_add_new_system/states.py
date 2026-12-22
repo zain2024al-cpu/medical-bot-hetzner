@@ -227,3 +227,15 @@ R_ACTION_TYPE = STATE_SELECT_ACTION_TYPE
     PLAN_EDIT_REASON,  # سبب التعديل (اختياري)
     PLAN_SESSIONS_COUNT,  # الكيماوي: «أكثر من جلستين» ⇒ عدد الجلسات في كل دورة (148)
 ) = range(142, 149)
+
+# مسار 18: استشارة التخدير (149-156)
+(
+    ANESTHESIA_DECISION,         # قرار الطبيب
+    ANESTHESIA_NOTES,            # ملاحظات
+    ANESTHESIA_TESTS,            # الفحوصات (اختيارية)
+    ANESTHESIA_FOLLOWUP_ASK,     # هل يوجد تاريخ عودة؟ نعم/لا
+    ANESTHESIA_FOLLOWUP_DATE,    # تاريخ العودة + الوقت
+    ANESTHESIA_FOLLOWUP_REASON,  # سبب العودة
+    ANESTHESIA_TRANSLATOR,       # اسم المترجم
+    ANESTHESIA_CONFIRM,          # تأكيد
+) = range(149, 157)

@@ -64,6 +64,8 @@ from .states import (
     ENDOSCOPY_PROCEDURES, ENDOSCOPY_PROCEDURES_OTHER, ENDOSCOPY_NOTES,
     ENDOSCOPY_FOLLOWUP_DATE, ENDOSCOPY_FOLLOWUP_REASON,
     ENDOSCOPY_TRANSLATOR, ENDOSCOPY_CONFIRM,
+    ANESTHESIA_DECISION, ANESTHESIA_NOTES, ANESTHESIA_TESTS, ANESTHESIA_FOLLOWUP_ASK,
+    ANESTHESIA_FOLLOWUP_DATE, ANESTHESIA_FOLLOWUP_REASON, ANESTHESIA_TRANSLATOR, ANESTHESIA_CONFIRM,
     TREATMENT_PLAN_SETUP, TREATMENT_PLAN_EDIT_VALUE, TREATMENT_PLAN_EDIT_REASON,
     TREATMENT_PLAN_DISPLAY, TREATMENT_PLAN_MANUAL_SESSION,
     TREATMENT_COMPLAINT, TREATMENT_NOTES, TREATMENT_FOLLOWUP_DATE,
@@ -605,6 +607,7 @@ def register(app):
         handle_discharge_operation_name_en  as di_operation_name_en,
         handle_discharge_followup_reason    as di_followup_reason,
     )
+    from .flows import anesthesia_consult as an
     from .flows.endoscopy import (
         handle_endoscopy_complaint          as en_complaint,
         handle_endoscopy_type               as en_type,
@@ -1267,6 +1270,36 @@ def register(app):
             ],
             ENDOSCOPY_TRANSLATOR: _translator_state_handlers(sh, ENDOSCOPY_TRANSLATOR),
             ENDOSCOPY_CONFIRM: _confirm_state_handlers(sh, route_sel, route_inp),
+            # ── ANESTHESIA (استشارة التخدير) ──────────────────────────────────
+            ANESTHESIA_DECISION: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(an.handle_anesthesia_decision, ANESTHESIA_DECISION)),
+                CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
+                CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
+            ],
+            ANESTHESIA_NOTES: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(an.handle_anesthesia_notes, ANESTHESIA_NOTES)),
+                CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
+                CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
+            ],
+            ANESTHESIA_TESTS: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(an.handle_anesthesia_tests, ANESTHESIA_TESTS)),
+                CallbackQueryHandler(_tracked(an.handle_anesthesia_no_tests, ANESTHESIA_TESTS), pattern="^anesthesia:no_tests$"),
+                CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
+                CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
+            ],
+            ANESTHESIA_FOLLOWUP_ASK: [
+                CallbackQueryHandler(_tracked(an.handle_anesthesia_followup_choice, ANESTHESIA_FOLLOWUP_ASK), pattern="^anesthesia:followup_(yes|no)$"),
+                CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
+                CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
+            ],
+            ANESTHESIA_FOLLOWUP_DATE: _followup_date_state_handlers(sh, ANESTHESIA_FOLLOWUP_DATE),
+            ANESTHESIA_FOLLOWUP_REASON: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(an.handle_anesthesia_followup_reason, ANESTHESIA_FOLLOWUP_REASON)),
+                CallbackQueryHandler(sh['handle_smart_back_navigation'],   pattern="^nav:back$"),
+                CallbackQueryHandler(sh['handle_smart_cancel_navigation'], pattern="^nav:cancel$"),
+            ],
+            ANESTHESIA_TRANSLATOR: _translator_state_handlers(sh, ANESTHESIA_TRANSLATOR),
+            ANESTHESIA_CONFIRM: _confirm_state_handlers(sh, route_sel, route_inp),
             # ── جلسات العلاج (كيماوي/موجّه/مناعي/غسيل كلى) ─────────────────────
             CHEMO_CYCLES_TOTAL: [
                 MessageHandler(filters.TEXT & ~filters.COMMAND, _tracked(tp.get('chemo_cycles_total'), CHEMO_CYCLES_TOTAL)),

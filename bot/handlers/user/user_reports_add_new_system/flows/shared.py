@@ -24,6 +24,7 @@ from ..states import (
     DEVICE_CONFIRM, RADIOLOGY_CONFIRM, APP_RESCHEDULE_CONFIRM,
     RADIATION_THERAPY_CONFIRM,
     ENDOSCOPY_TRANSLATOR, ENDOSCOPY_CONFIRM,
+    ANESTHESIA_TRANSLATOR, ANESTHESIA_CONFIRM,
     TREATMENT_TRANSLATOR, TREATMENT_CONFIRM,
     TRANSPLANT_TRANSLATOR, TRANSPLANT_CONFIRM,
     R_ACTION_TYPE
@@ -332,6 +333,7 @@ def get_translator_state(flow_type):
         "radiology": RADIOLOGY_TRANSLATOR,
         "radiation_therapy": RADIATION_THERAPY_TRANSLATOR,
         "endoscopy": ENDOSCOPY_TRANSLATOR,
+        "anesthesia_consult": ANESTHESIA_TRANSLATOR,
         "treatment_chemo": TREATMENT_TRANSLATOR,
         "treatment_targeted": TREATMENT_TRANSLATOR,
         "treatment_immuno": TREATMENT_TRANSLATOR,
@@ -362,6 +364,7 @@ def get_confirm_state(flow_type):
         "radiology": RADIOLOGY_CONFIRM,
         "radiation_therapy": RADIATION_THERAPY_CONFIRM,
         "endoscopy": ENDOSCOPY_CONFIRM,
+        "anesthesia_consult": ANESTHESIA_CONFIRM,
         "treatment_chemo": TREATMENT_CONFIRM,
         "treatment_targeted": TREATMENT_CONFIRM,
         "treatment_immuno": TREATMENT_CONFIRM,
@@ -1458,6 +1461,7 @@ async def show_final_summary(message, context, flow_type):
                 "rehab_device": "أجهزة تعويضية",
                 "radiation_therapy": "جلسة إشعاعي",
                 "endoscopy": "المناظير",
+                "anesthesia_consult": "استشارة التخدير",
                 "treatment_chemo": "العلاج الكيماوي",
                 "treatment_targeted": "العلاج الموجه",
                 "treatment_immuno": "العلاج المناعي",
@@ -1901,6 +1905,7 @@ async def save_report_to_database(query, context, flow_type):
             "appointment_reschedule": "تأجيل موعد",
             "radiation_therapy": "جلسة إشعاعي",
             "endoscopy": "المناظير",
+            "anesthesia_consult": "استشارة التخدير",
             "treatment_chemo": "العلاج الكيماوي",
             "treatment_targeted": "العلاج الموجه",
             "treatment_immuno": "العلاج المناعي",
@@ -1970,6 +1975,10 @@ async def save_report_to_database(query, context, flow_type):
             recommendations = data.get("recommendations", "")
             complaint_text = ""
             decision_text = f"التشخيص النهائي: {diagnosis}\n\nقرار الطبيب: {decision}\n\nالتوصيات الطبية: {recommendations}"
+        elif flow_type == "anesthesia_consult":
+            decision_text = f"قرار الطبيب: {data.get('decision', '')}"
+            if data.get("tests") and data["tests"] != "لا يوجد":
+                decision_text += f"\n\nالفحوصات المطلوبة: {data['tests']}"
         elif flow_type == "admission":
             admission_reason = data.get('admission_reason', '')
             room = data.get("room_number", "لم يتم التحديد")
@@ -2253,7 +2262,7 @@ async def save_report_to_database(query, context, flow_type):
         
         # ✅ حفظ tests في medications لـ new_consult (للاسترجاع لاحقاً)
         medications_field = None
-        if flow_type == "new_consult":
+        if flow_type in ("new_consult", "anesthesia_consult"):
             medications_field = data.get("tests", "")
         elif flow_type in ["surgery_consult", "operation"]:
             medications_field = data.get("tests", "") or data.get("medications", "")
@@ -2559,6 +2568,10 @@ async def save_report_to_database(query, context, flow_type):
             if flow_type == "new_consult":
                 broadcast_data['tests'] = data.get('tests', '')
             
+            if flow_type == "anesthesia_consult":
+                for _k in ("decision", "notes", "tests"):
+                    broadcast_data[_k] = data.get(_k, '')
+
             # إضافة الحقول الفردية لـ surgery_consult لعرضها بشكل منفصل
             if flow_type == "surgery_consult":
                 broadcast_data['decision'] = data.get('decision', '')
