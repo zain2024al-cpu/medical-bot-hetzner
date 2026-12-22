@@ -153,3 +153,22 @@ def test_lists_show_search_button(SL, monkeypatch):
     fn = getattr(sm.handle_edit_patient_name, "__wrapped__", sm.handle_edit_patient_name)
     asyncio.run(fn(SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=1)), _ctx()))
     assert _cbs(q.edits[-1][1])[0] == "asrch:pedit:"
+
+
+def test_comprehensive_report_tier_search():
+    from bot.handlers.admin import admin_comprehensive_report as cr
+    filt = cr._new_filters()
+    filt["_options"] = [{"name": f"Hospital {i}", "count": i} for i in range(12)] + \
+                       [{"name": "Apollo Chennai", "count": 5}]
+    filt["hospitals"] = ["Apollo Chennai"]
+    filt["hospitals_all"] = False
+    kb = cr._tier_kb("hospitals", filt, 0)
+    assert "asrch:comp:hospitals" in _cbs(kb)
+    ctx = SimpleNamespace(user_data={cr._KEY: filt})
+    _t, kb = ns.build_results(ctx, "comp", "hospitals", "apollo")
+    assert _cbs(kb)[0] == "cr:hsel:toggle:12"
+    assert kb.inline_keyboard[0][0].text.startswith("✅")
+    assert _cbs(kb)[-1] == "cr:hsel:page:0"
+    # صفحة واحدة ⇒ لا حاجة لزر البحث
+    filt["_options"] = filt["_options"][:3]
+    assert "asrch:comp:hospitals" not in _cbs(cr._tier_kb("hospitals", filt, 0))

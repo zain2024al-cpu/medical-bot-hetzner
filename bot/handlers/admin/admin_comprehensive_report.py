@@ -264,6 +264,9 @@ def _tier_kb(tier: str, filt: dict, page: int) -> InlineKeyboardMarkup:
         nav.append(InlineKeyboardButton("➡️", callback_data=f"{_PFX}:{cb}:page:{page + 1}"))
     if nav:
         buttons.append(nav)
+    if total_pages > 1:                       # 🔍 بحث بالاسم عند تعدد الصفحات
+        from bot.handlers.admin.admin_name_search import search_button
+        buttons.insert(1, [search_button("comp", tier, f"🔍 بحث في {_TIER_META[tier]['title']}")])
 
     n_selected = len(selected)
     continue_label = "➡️ متابعة" if filt[f"{tier}_all"] or n_selected == 0 else f"➡️ متابعة ({n_selected} محدد)"

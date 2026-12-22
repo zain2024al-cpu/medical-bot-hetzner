@@ -198,6 +198,27 @@ def _r_delhc(context, q, arg):
     return len(items), [], rows
 
 
+def _r_comp(context, q, arg):
+    """📊 التقرير الشامل: خيارات الشريحة الحالية (مستشفيات/أقسام/أطباء/إجراءات)."""
+    from bot.handlers.admin.admin_comprehensive_report import _KEY as CR_KEY, _PFX as CR, _TIER_META
+    filt = context.user_data.get(CR_KEY) or {}
+    if arg not in _TIER_META:
+        return 0, [], []
+    cb = _TIER_META[arg]["cb"]
+    selected = set(filt.get(arg) or [])
+    hits = [(i, o) for i, o in enumerate(filt.get("_options") or []) if _matches(o["name"], q)]
+    rows = []
+    for i, o in hits[:MAX_RESULTS]:
+        label = f"{'✅' if o['name'] in selected else '◻️'} {o['name']} ({o['count']})"
+        rows.append([B(label[:57] + "…" if len(label) > 60 else label, callback_data=f"{CR}:{cb}:toggle:{i}")])
+    return len(hits), [], rows
+
+
+def _comp_back(arg: str) -> str:
+    from bot.handlers.admin.admin_comprehensive_report import _PFX as CR, _TIER_META
+    return f"{CR}:{_TIER_META[arg]['cb']}:page:0" if arg in _TIER_META else f"{CR}:cancel"
+
+
 # kind: (العنوان، دالة النتائج، زر الرجوع(arg) ⇒ callback_data)
 _KINDS: dict[str, tuple[str, Callable, Callable[[str], str]]] = {
     "pview": ("📋 أسماء المرضى", _r_pview, lambda a: "view_patient_names"),
@@ -213,6 +234,7 @@ _KINDS: dict[str, tuple[str, Callable, Callable[[str], str]]] = {
     "tedit": ("✏️ تعديل مترجم", _r_tlist("edit_translator_names_list", "✏️", "select_edit_trans"),
               lambda a: "edit_translator"),
     "delrep": ("🗑️ حذف تقارير المترجمين", _r_delrep, lambda a: "delrep:back_to_list"),
+    "comp": ("📊 التقرير الشامل", _r_comp, _comp_back),
     "delhc": ("🏥 حذف تقارير الرعاية الصحية", _r_delhc,
               lambda a: "del_hc:page:{}:{}:0".format(*a.split("-"))),
 }
