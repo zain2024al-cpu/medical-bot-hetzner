@@ -61,6 +61,7 @@ input,textarea,select{width:100%;min-width:0;min-height:50px;font:inherit;color:
 input::placeholder{color:var(--hint);opacity:1}
 input:focus,textarea:focus,select:focus{border-color:var(--btn);background:var(--bg);box-shadow:0 0 0 3px color-mix(in srgb,var(--btn) 16%,transparent)}
 textarea{min-height:84px;resize:vertical}
+.err .upbtn{border-color:var(--danger);color:var(--danger)}
 .err input,.err textarea,.err select,.err .chips{border-color:var(--danger)!important}
 .emsg{color:var(--danger);font-size:14px;margin-top:5px;display:none}
 .err .emsg{display:block}
@@ -165,7 +166,8 @@ textarea{min-height:84px;resize:vertical}
         <button type="button" class="upbtn" id="upBtn">إرفاق التقرير: صور أو PDF</button>
         <input type="file" id="fileInput" class="hidden" multiple accept="image/*,application/pdf,video/*">
         <div class="files" id="fileTiles"></div>
-        <div class="note" id="gateYesNote">يمكنك إرفاق أكثر من ملف. إن لم ترفق شيئاً سيطلبه البوت منك في المحادثة بعد النشر.</div>
+        <div class="note" id="gateYesNote">يمكنك إرفاق أكثر من ملف.</div>
+        <div class="emsg">أرفق ملفاً واحداً على الأقل، أو اختر «لم يجهز بعد»</div>
       </div>
     </div>
     <div class="card"><div class="f combo" id="f-translator"></div></div>
@@ -510,6 +512,7 @@ async function loadPlans(){
 }
 
 function onGate(v){
+  $("f-gate-files").classList.remove("err");
   $("f-gate-count").classList.toggle("hidden",v!=="pending");
   $("f-gate-reason").classList.toggle("hidden",v!=="no");
   $("f-gate-files").classList.toggle("hidden",v!=="yes");
@@ -532,7 +535,7 @@ function renderTiles(){
     rm.addEventListener("click",()=>{ files=files.filter(x=>x!==f); if(f.url) URL.revokeObjectURL(f.url); renderTiles(); saveDraft(); });
     t.append(rm); box.append(t);
   });
-  $("upBtn").textContent = files.length ? "📎 إرفاق ملف آخر ("+files.filter(f=>f.status==="ok").length+" مرفوع)" : "📎 إرفاق التقرير — صور أو PDF";
+  $("upBtn").textContent = files.length ? "إرفاق ملف آخر ("+files.filter(f=>f.status==="ok").length+" مرفوع)" : "إرفاق التقرير: صور أو PDF";
 }
 async function uploadOne(f){
   f.status="up"; f.error=""; renderTiles();
@@ -552,7 +555,7 @@ function addFiles(list){
     if(blob.size>MAX_MB*1024*1024){ toast("⚠️ «"+blob.name+"» أكبر من "+MAX_MB+" ميغابايت"); continue; }
     const f={id:Math.random().toString(36).slice(2), name:blob.name, kind:kindOf(blob), blob, status:"up",
              url: /^image\//.test(blob.type) ? URL.createObjectURL(blob) : null};
-    files.push(f); upQueue=upQueue.then(()=>uploadOne(f));
+    $("f-gate-files").classList.remove("err"); files.push(f); upQueue=upQueue.then(()=>uploadOne(f));
   }
   renderTiles();
 }
@@ -642,7 +645,7 @@ function validate(){
     else if(v && w._f.plan && w._f.key===w._f.plan+"_current" && num(v)>num(actionInputs[w._f.plan+"_total"]._get())){ em.textContent="أكبر من العدد الكلي — عدّل أحدهما"; bad(w); }
     else if(v && w._f.key==="chemo_session_number" && num(actionInputs.chemo_per_cycle._get())>1 && num(v)>num(actionInputs.chemo_per_cycle._get())){ em.textContent="أكبر من عدد الجلسات في الدورة"; bad(w); } });
   const a=actionKey&&B.schema.actions.find(x=>x.key===actionKey);
-  if(a&&a.gate&&!EDIT_ID){ if(!gateChips.value) bad($("f-gate")); else if(gateChips.value==="no" && !$("gateReason").value.trim()) bad($("f-gate-reason")); }
+  if(a&&a.gate&&!EDIT_ID){ if(!gateChips.value) bad($("f-gate")); else if(gateChips.value==="yes" && !files.length) bad($("f-gate-files")); else if(gateChips.value==="no" && !$("gateReason").value.trim()) bad($("f-gate-reason")); }
   if(first){ first.scrollIntoView({behavior:"smooth",block:"center"}); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("error"); }
   return !first;
 }
@@ -657,7 +660,7 @@ async function send(){
     if(r&&r.ok){
       published=true; if(!EDIT_ID) dropDraft();
       tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("success");
-      toast(r.edited ? (r.republished ? "✅ تم حفظ التعديل وتحديث التقرير #"+r.report_id+" في المجموعة" : "⚠️ "+r.message) : r.awaiting_files ? "📎 "+r.message : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
+      toast(r.edited ? (r.republished ? "✅ تم حفظ التعديل وتحديث التقرير #"+r.report_id+" في المجموعة" : "⚠️ "+r.message) : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
       setTimeout(()=>tg?tg.close():null, 1800); return;
     }
     toast("❌ "+((r&&(r.error||r.message))||"تعذّر الحفظ"), 6000);

@@ -314,8 +314,8 @@ async def submit_edit(application, tg_id: int, payload: dict) -> dict:
                                    translator_name=r.translator_name or "",
                                    report_date=r.report_date, summary=r.treatment_plan_summary)
 
-    tmp, _ = build_report_tmp(payload, tg_id, original=original,
-                              lenient=_lenient(action, old) if payload.get("action") == action else [])
+    tmp = build_report_tmp(payload, tg_id, original=original,
+                           lenient=_lenient(action, old) if payload.get("action") == action else [])
     _settle_plans(tmp, tmp.pop("_values"), old if action == "oncology" else {},
                   original.summary or "", tmp["patient_id"] == original.patient_id,
                   md.patient_plans(tmp["patient_id"]) if tmp.get("_plan_pending") else {})

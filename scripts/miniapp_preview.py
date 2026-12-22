@@ -79,11 +79,13 @@ async def submit(r):
     try:
         out = build_action_fields(p.get("action"), p.get("values"),
                                   PLANS.get((p.get("patient") or {}).get("id")))
-        g, wait = build_gate_fields(p.get("action"), p.get("gate"))
+        g, wants_files = build_gate_fields(p.get("action"), p.get("gate"))
+        if wants_files and not p["gate"].get("files"):
+            raise FormError("أرفق ملفاً واحداً على الأقل")
     except FormError as e:
         return web.json_response({"ok": False, "error": str(e)}, status=400)
     print("WOULD SAVE:", json.dumps({**p, "_mapped": {**out, **g}}, ensure_ascii=False, default=str))
-    return web.json_response({"ok": True, "report_id": 0, "awaiting_files": wait,
+    return web.json_response({"ok": True, "report_id": 0,
                               "message": "معاينة فقط — لم يُحفظ شيء"})
 
 

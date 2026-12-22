@@ -4,8 +4,7 @@
 المحادثة، ثم نستدعي دالة الحفظ الحالية بكائنَي context/query بديلين يحوّلان
 رسائلها (نجاح/خطأ) إلى محادثة المترجم الخاصة.
 
-«✅ يوجد تقرير طبي» ⇒ تُحفظ المسودة، ويطلب البوت في المحادثة إرسال الصور
-ثم «✅ تم» (انظر handlers.py) — وعندها فقط يُحفظ ويُنشر.
+«✅ يوجد تقرير طبي» ⇒ لا يُنشر إلا بملف واحد على الأقل مرفوع من البطاقة.
 """
 from __future__ import annotations
 
@@ -21,8 +20,6 @@ from miniapp.forms import FormError, build_action_fields, build_gate_fields
 
 logger = logging.getLogger(__name__)
 
-DRAFT_KEY = "_miniapp_draft"
-DRAFT_TTL = 2 * 3600
 UPLOAD_TTL = 6 * 3600
 
 # file_id التي رفعها كل مترجم فعلاً عبر /api/upload — لا يُقبل في الإرسال إلا
@@ -67,8 +64,8 @@ def _report_date(raw, original):
     return when
 
 
-def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> tuple[dict, bool]:
-    """(report_tmp، هل ينتظر مرفقات؟) أو FormError.
+def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> dict:
+    """report_tmp أو FormError.
 
     original: التقرير المنشور عند تعديله (miniapp/edit.py) — مريضه مقبول ولو لم
     يعد ظاهراً في القوائم، ولا تُسأل حالة التقرير الطبي من جديد."""
@@ -112,11 +109,14 @@ def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> tu
         gate, wants_files = build_gate_fields(action, payload.get("gate"))
     tmp.update(gate)
     if wants_files:
+        ids = {str(x) for x in (payload.get("gate") or {}).get("files") or []}
+        if not ids:
+            raise FormError("اخترت «يوجد تقرير طبي» — أرفق ملفاً واحداً على الأقل، أو غيّر الاختيار")
         files = take_uploads(tg_id, (payload.get("gate") or {}).get("files"))
-        if files:          # رُفعت من النموذج نفسه ⇒ لا حاجة لطلبها في المحادثة
-            tmp["_medical_attachments"] = files
-            tmp["_medical_report_step_done"] = True
-            wants_files = False
+        if len(files) != len(ids):       # لا يُنشر تقرير بمرفقات ناقصة بصمت
+            raise FormError("انتهت صلاحية بعض المرفقات — احذفها من البطاقة وارفعها من جديد")
+        tmp["_medical_attachments"] = files
+        tmp["_medical_report_step_done"] = True
 
     name = str(payload.get("translator") or "").strip() or (
         original.translator_name if original is not None else md.my_translator_name(tg_id))
@@ -129,7 +129,7 @@ def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> tu
                 tmp["translator_id"] = info["id"]
         except Exception:
             logger.debug("translator id lookup failed", exc_info=True)
-    return tmp, wants_files
+    return tmp
 
 
 class _Msg:
@@ -178,11 +178,5 @@ async def submit(application, tg_id: int, payload: dict) -> dict:
     if payload.get("edit_id"):
         from miniapp.edit import submit_edit
         return await submit_edit(application, tg_id, payload)
-    report_tmp, wants_files = build_report_tmp(payload, tg_id)
-    if wants_files:
-        from miniapp.handlers import ask_for_attachments
-        application.user_data[tg_id][DRAFT_KEY] = {"tmp": report_tmp, "ts": time.time()}
-        await ask_for_attachments(application.bot, tg_id)
-        return {"ok": True, "awaiting_files": True,
-                "message": "أرسل صور التقرير الطبي في محادثة البوت ثم اضغط «✅ تم»."}
+    report_tmp = build_report_tmp(payload, tg_id)
     return await save(application.bot, tg_id, report_tmp)

@@ -9,7 +9,6 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from telegram.ext import ApplicationHandlerStop
 
 import db.session as dbs
 from db.models import Base, Patient, Report, TranslatorDirectory, User
@@ -169,40 +168,16 @@ def test_submit_rejects_hidden_or_unknown_patient(env):
     assert not env.sent
 
 
-def test_attachments_collected_in_chat_then_published(env):
-    from miniapp import handlers
-    from miniapp.submit import DRAFT_KEY, submit
-    bot = FakeBot()
-    ud = {}
-    app = SimpleNamespace(bot=bot, user_data={UID: ud})
-    r = asyncio.run(submit(app, UID, _payload(gate={"choice": "yes"})))
-    assert r["awaiting_files"] and DRAFT_KEY in ud and not env.sent
-    assert "أرسل الآن صور" in bot.msgs[-1][1]
-
-    replies = []
-    async def reply_text(text, **kw):
-        replies.append(text)
-    msg = SimpleNamespace(photo=[SimpleNamespace(file_id="small"), SimpleNamespace(file_id="BIG")],
-                          document=None, video=None, reply_text=reply_text)
-    ctx = SimpleNamespace(user_data=ud, bot=bot)
-    with pytest.raises(ApplicationHandlerStop):
-        asyncio.run(handlers.on_media(SimpleNamespace(message=msg), ctx))
-    assert ud[DRAFT_KEY]["tmp"]["_medical_attachments"] == [{"type": "photo", "file_id": "BIG"}]
-
-    async def noop(*a, **k):
-        pass
-    q = SimpleNamespace(answer=noop, edit_message_text=noop)
-    with pytest.raises(ApplicationHandlerStop):
-        asyncio.run(handlers.on_done(SimpleNamespace(callback_query=q, effective_user=SimpleNamespace(id=UID)), ctx))
-    assert DRAFT_KEY not in ud
-    assert env.sent and env.sent[0]["medical_attachments"] == [{"type": "photo", "file_id": "BIG"}]
-
-
-def test_media_without_draft_passes_through(env):
-    from miniapp import handlers
-    msg = SimpleNamespace(photo=[SimpleNamespace(file_id="a")], document=None, video=None)
-    assert asyncio.run(handlers.on_media(SimpleNamespace(message=msg),
-                                         SimpleNamespace(user_data={}))) is None
+def test_medical_report_without_files_is_rejected(env):
+    from miniapp import submit as sm
+    sm._uploads.clear()
+    app = SimpleNamespace(bot=FakeBot(), user_data={UID: {}})
+    for files in (None, [], ["FORGED"]):
+        with pytest.raises(FormError):
+            asyncio.run(sm.submit(app, UID, _payload(gate={"choice": "yes", "files": files})))
+    assert not env.sent
+    with env.SL() as s:
+        assert s.query(Report).count() == 0
 
 
 # ── الخادم: لا شيء بلا initData موقَّع لمختبِر معتمد ───────────────────────────
@@ -288,21 +263,16 @@ def test_upload_then_submit_attaches_files(env, monkeypatch):
             await client.close()
     asyncio.run(run())
 
-    # file_id غريب لم يرفعه هذا المستخدم يُتجاهَل
-    r = asyncio.run(sm.submit(tg_app, UID, _payload(gate={"choice": "yes", "files": ["PH1", "FORGED", "DOC1"]})))
-    assert r["ok"] and not r.get("awaiting_files")
+    # file_id غريب أو منتهٍ ⇒ رفض، لا نشر بمرفقات ناقصة
+    with pytest.raises(FormError):
+        asyncio.run(sm.submit(tg_app, UID, _payload(gate={"choice": "yes", "files": ["PH1", "FORGED"]})))
+    assert not env.sent
+    r = asyncio.run(sm.submit(tg_app, UID, _payload(gate={"choice": "yes", "files": ["PH1", "DOC1"]})))
+    assert r["ok"]
     assert env.sent[0]["medical_attachments"] == [{"type": "photo", "file_id": "PH1"},
                                                   {"type": "document", "file_id": "DOC1", "file_name": "lab.pdf"}]
     with env.SL() as s:
         assert s.get(Report, r["report_id"]).has_paper_report == 1
-
-
-def test_forged_file_ids_only_falls_back_to_chat(env):
-    from miniapp import submit as sm
-    sm._uploads.clear()
-    app = SimpleNamespace(bot=FakeBot(), user_data={UID: {}})
-    r = asyncio.run(sm.submit(app, UID, _payload(gate={"choice": "yes", "files": ["FORGED"]})))
-    assert r["awaiting_files"] and not env.sent
 
 
 def test_top_lists_endpoints_after_saved_report(env, monkeypatch):
@@ -762,9 +732,9 @@ def test_reports_list_opens_card_for_testers_only(edit_env, monkeypatch):
 # ── تاريخ التقرير ووقته ──────────────────────────────────────────────────────
 def test_report_date_can_be_chosen_and_defaults_to_now(edit_env):
     from miniapp.submit import build_report_tmp
-    tmp, _ = build_report_tmp(_payload(report_date="2026-01-05T09:40"), UID)
+    tmp = build_report_tmp(_payload(report_date="2026-01-05T09:40"), UID)
     assert tmp["report_date"] == datetime(2026, 1, 5, 9, 40)
-    assert "report_date" not in build_report_tmp(_payload(), UID)[0]
+    assert "report_date" not in build_report_tmp(_payload(), UID)
     for bad in ("2999-01-01T10:00", "أمس", "2026-01-05"):
         with pytest.raises(FormError):
             build_report_tmp(_payload(report_date=bad), UID)
