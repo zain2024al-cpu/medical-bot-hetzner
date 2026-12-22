@@ -17,6 +17,9 @@
 body{margin:0;background:var(--sec);color:var(--text);font:16px/1.5 -apple-system,system-ui,"Segoe UI",Tahoma,sans-serif}
 main{padding:10px 12px 90px;max-width:640px;margin:0 auto}
 .card{background:var(--bg);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+.when{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:start;font:inherit;color:var(--text);background:var(--sec);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.when small{display:block;color:var(--hint);font-size:14px}.when b{font-size:16px}.when i{font-style:normal;color:var(--link);font-size:15px;white-space:nowrap}
+#whenEdit{margin-top:8px}
 .card h2{font-size:18px;font-weight:700;color:var(--text);margin:0 0 12px}
 .f{margin-bottom:16px;position:relative}
 .f:last-child{margin-bottom:0}
@@ -98,6 +101,11 @@ textarea{min-height:64px;resize:vertical}
   <div id="form" class="hidden">
     <div class="card">
       <h2 id="caseTitle">بيانات الحالة</h2>
+      <div class="f" id="f-when">
+        <button type="button" class="when" id="whenBtn"><span><small id="whenTag"></small><b id="whenText"></b></span><i id="whenAct"></i></button>
+        <div class="hidden" id="whenEdit"><div class="row2"><input type="date" id="whenDate" aria-label="تاريخ التقرير"><input type="time" id="whenTime" aria-label="وقت التقرير"></div></div>
+        <div class="emsg">اختر التاريخ والوقت، ولا يكون في المستقبل</div>
+      </div>
       <div class="f combo" id="f-patient"></div>
       <div class="f combo" id="f-hospital"></div>
       <div class="f combo" id="f-department"></div>
@@ -465,7 +473,7 @@ function collect(){
     patient: C.patient.value!=null?{id:C.patient.value,name:C.patient.label}:null,
     hospital:C.hospital.value, department:deptValue(), main_department: subWrap?C.department.value:null,
     doctor:C.doctor.value, action:actionKey, values,
-    edit_id: EDIT_ID||undefined,
+    edit_id: EDIT_ID||undefined, report_date: whenValue(),
     gate: !EDIT_ID && actionKey && B.schema.actions.find(a=>a.key===actionKey).gate ? {choice:gateChips.value,count:countChips.value,reason:$("gateReason").value.trim(),
       files: files.filter(f=>f.status==="ok").map(f=>f.file_id),
       _tiles: files.filter(f=>f.status==="ok").map(f=>({file_id:f.file_id,kind:f.kind,name:f.name}))} : null,
@@ -488,9 +496,29 @@ function askDraft(d){
     $("draftNew").onclick=()=>end(false); $("draftResume").onclick=()=>end(true);
   });
 }
+// ── تاريخ التقرير ووقته: «الآن» بتوقيت الهند ما لم يغيّره المترجم ─────────────
+let whenPicked=false;
+const istNow=()=>new Date().toLocaleString("sv-SE",{timeZone:"Asia/Kolkata"}).slice(0,16).replace(" ","T");
+const whenValue=()=>whenPicked ? ($("whenDate").value&&$("whenTime").value ? $("whenDate").value+"T"+$("whenTime").value.slice(0,5) : "") : null;
+function drawWhen(){
+  const v=whenPicked?whenValue():istNow();
+  $("whenTag").textContent="📅 تاريخ التقرير ووقته"+(whenPicked?"":" (الآن)");
+  $("whenText").textContent=v ? new Date(v+":00Z").toLocaleString("ar-EG-u-nu-latn",{timeZone:"UTC",weekday:"long",day:"numeric",month:"long",year:"numeric",hour:"numeric",minute:"2-digit"}) : "اختر التاريخ والوقت";
+  $("whenAct").textContent=whenPicked&&!EDIT_ID?"↩️ الآن":"✏️ تغيير";
+}
+function setWhen(v,open){
+  whenPicked=!!v; const s=v||istNow(); $("whenDate").value=s.slice(0,10); $("whenTime").value=s.slice(11,16);
+  $("whenDate").max=istNow().slice(0,10); $("whenEdit").classList.toggle("hidden",!open); $("f-when").classList.remove("err"); drawWhen();
+}
+function initWhen(){
+  setWhen(null,false); setInterval(()=>{ if(!whenPicked) drawWhen(); },15000);
+  $("whenBtn").addEventListener("click",()=>{ if(EDIT_ID) setWhen(whenValue()||istNow(),$("whenEdit").classList.contains("hidden")); else whenPicked?setWhen(null,false):setWhen(istNow(),true); saveDraft(); });
+  ["whenDate","whenTime"].forEach(id=>$(id).addEventListener("change",()=>{ $("f-when").classList.remove("err"); drawWhen(); saveDraft(); }));
+}
 async function restoreDraft(d){
   restoring=true;
   try{
+    if(d.report_date) setWhen(d.report_date,!EDIT_ID);
     if(d.patient){ const p=B.patients.find(x=>x.id===d.patient.id); if(p) C.patient.set(p.id,p.name); else if(EDIT_ID){ B.patients.push(d.patient); C.patient.items.push({value:d.patient.id,label:d.patient.name}); C.patient.set(d.patient.id,d.patient.name); } }
     if(d.hospital){ C.hospital.set(d.hospital); await loadDeptTop(); }
     if(d.main_department){ const it=deptItems.find(x=>x.value===d.main_department); if(it){ C.department.set(it.value,it.label); onDepartment(it); subChips&&subChips.set(d.department); } }
@@ -508,6 +536,7 @@ async function restoreDraft(d){
 function validate(){
   Object.values(C).forEach(c=>{ if(c.input.value.trim() && !c.input.disabled) c.commit(); });
   let first=null; const bad=(node)=>{ node.classList.add("err"); first=first||node; };
+  if(whenPicked){ const v=whenValue(); if(!v || v.slice(0,10)>istNow().slice(0,10)){ $("whenEdit").classList.remove("hidden"); bad($("f-when")); } }
   if(C.patient.value==null) bad(C.patient.host);
   if(!C.hospital.value) bad(C.hospital.host);
   if(!C.department.value) bad(C.department.host); else if(subWrap && !subChips.value) bad(subWrap);
@@ -574,6 +603,7 @@ async function boot(){
   $("gateReason").addEventListener("input",()=>{ $("f-gate-reason").classList.remove("err"); saveDraft(); });
   $("upBtn").addEventListener("click",()=>$("fileInput").click());
   $("fileInput").addEventListener("change",(e)=>{ addFiles(Array.from(e.target.files||[])); e.target.value=""; });
+  initWhen();
   await loadDeptTop(); updateDoctorState();
   $("loading").classList.add("hidden");
   if(EDIT_ID){ document.title="تعديل التقرير #"+EDIT_REPORT.id; $("caseTitle").textContent="✏️ تعديل التقرير #"+EDIT_REPORT.id; await restoreDraft(EDIT_REPORT); }

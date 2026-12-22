@@ -756,3 +756,23 @@ def test_reports_list_opens_card_for_testers_only(edit_env, monkeypatch):
     assert b[str(other)].callback_data == f"edit_report:{other}"            # نوع لا تدعمه البطاقة
     monkeypatch.delenv("MINIAPP_URL")
     assert buttons()[str(rid)].callback_data == f"edit_report:{rid}"        # الخادم الحالي بلا أي تغيير
+
+
+# ── تاريخ التقرير ووقته ──────────────────────────────────────────────────────
+def test_report_date_can_be_chosen_and_defaults_to_now(edit_env):
+    from miniapp.submit import build_report_tmp
+    tmp, _ = build_report_tmp(_payload(report_date="2026-01-05T09:40"), UID)
+    assert tmp["report_date"] == datetime(2026, 1, 5, 9, 40)
+    assert "report_date" not in build_report_tmp(_payload(), UID)[0]
+    for bad in ("2999-01-01T10:00", "أمس", "2026-01-05"):
+        with pytest.raises(FormError):
+            build_report_tmp(_payload(report_date=bad), UID)
+
+
+def test_edit_can_correct_report_date(edit_env):
+    rid = _submit(edit_env, "periodic_followup", _FIRST[1][1])
+    before = _row(edit_env, rid)["report_date"]
+    assert _edit(edit_env, rid)["ok"] and _row(edit_env, rid)["report_date"] == before
+    assert _edit(edit_env, rid, report_date="2026-01-05T09:40")["ok"]
+    assert _row(edit_env, rid)["report_date"] == datetime(2026, 1, 5, 9, 40)
+    assert edit_env.sent[-1]["report_date"] == "2026-01-05 09:40"

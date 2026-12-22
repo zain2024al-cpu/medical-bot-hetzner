@@ -12,7 +12,9 @@ from __future__ import annotations
 import logging
 import re
 import time
+from datetime import datetime
 from types import SimpleNamespace
+from zoneinfo import ZoneInfo
 
 from miniapp import data as md
 from miniapp.forms import FormError, build_action_fields, build_gate_fields
@@ -49,6 +51,22 @@ def take_uploads(tg_id: int, file_ids) -> list[dict]:
     return out
 
 
+def _report_date(raw, original):
+    """تاريخ التقرير المختار (بتوقيت الهند)، أو None ⇒ الآن / يبقى كما نُشر."""
+    if not raw:
+        return None
+    try:
+        when = datetime.strptime(str(raw), "%Y-%m-%dT%H:%M")
+    except ValueError:
+        raise FormError("تاريخ التقرير غير صالح")
+    old = getattr(original, "report_date", None)
+    if old and old.replace(second=0, microsecond=0) == when:
+        return None
+    if when.date() > datetime.now(ZoneInfo("Asia/Kolkata")).date():
+        raise FormError("تاريخ التقرير لا يكون في المستقبل")
+    return when
+
+
 def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> tuple[dict, bool]:
     """(report_tmp، هل ينتظر مرفقات؟) أو FormError.
 
@@ -81,6 +99,9 @@ def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> tu
         "doctor_name": req("doctor", "الطبيب"),
         "_source": "miniapp",
     }
+    when = _report_date(payload.get("report_date"), original)
+    if when:
+        tmp["report_date"] = when
     values = payload.get("values") or {}
     if original is not None:
         tmp.update(build_action_fields(action, values, lenient=lenient), _values=values)

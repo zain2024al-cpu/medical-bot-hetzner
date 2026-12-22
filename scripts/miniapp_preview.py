@@ -63,7 +63,7 @@ async def plans(r):
 
 async def report(r):
     return web.json_response({
-        "id": 7, "patient": {"id": 99, "name": "مريض مسافر"}, "hospital": "MIOT Hospital",
+        "id": 7, "report_date": "2026-12-20T09:05", "patient": {"id": 99, "name": "مريض مسافر"}, "hospital": "MIOT Hospital",
         "department": "جراحة العظام", "doctor": "Dr. Kumar", "translator": "معتز", "action": "emergency",
         "lenient": ["diagnosis"], "values": {
             "complaint": "ألم", "decision": "قرار", "status": "تم الترقيد", "admission_notes": "خطة",

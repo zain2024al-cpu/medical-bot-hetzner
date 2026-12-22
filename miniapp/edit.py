@@ -260,7 +260,8 @@ def load(tg_id: int, report_id: int) -> dict:
         return {"id": r.id, "patient": {"id": r.patient_id, "name": r.patient_name or ""},
                 "hospital": r.hospital_name, "department": r.department, "doctor": r.doctor_name,
                 "action": action, "values": values, "lenient": _lenient(action, values),
-                "translator": r.translator_name}
+                "translator": r.translator_name,
+                "report_date": r.report_date.strftime("%Y-%m-%dT%H:%M") if r.report_date else None}
 
 
 def _settle_plans(tmp: dict, values: dict, old: dict, old_summary: str, same_patient: bool, plans: dict) -> None:
@@ -310,7 +311,8 @@ async def submit_edit(application, tg_id: int, payload: dict) -> dict:
         except EditError as e:
             raise FormError(str(e))
         original = SimpleNamespace(patient_id=r.patient_id, patient_name=r.patient_name,
-                                   translator_name=r.translator_name or "", summary=r.treatment_plan_summary)
+                                   translator_name=r.translator_name or "",
+                                   report_date=r.report_date, summary=r.treatment_plan_summary)
 
     tmp, _ = build_report_tmp(payload, tg_id, original=original,
                               lenient=_lenient(action, old) if payload.get("action") == action else [])

@@ -2397,6 +2397,8 @@ async def save_report_to_database(query, context, flow_type):
                 raise ValueError("التقرير المطلوب تعديله غير موجود")
             fixed = {"id", "report_date", "created_at", "submitted_by_user_id",
                      *(data.get("_edit_keep") or ())}
+            if data.get("report_date"):          # غيّره المترجم صراحةً في البطاقة
+                fixed.discard("report_date")
             for column in Report.__table__.columns.keys():
                 if column in new_report.__dict__ and column not in fixed:
                     setattr(existing, column, getattr(new_report, column))
