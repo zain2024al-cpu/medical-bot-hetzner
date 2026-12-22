@@ -346,3 +346,23 @@ def test_miniapp_url_follows_file(monkeypatch, tmp_path):
     assert miniapp_url() == "https://a.example"
     f.write_text("https://b.example", encoding="utf-8")
     assert miniapp_url() == "https://b.example"
+
+
+def test_typed_doctor_is_suggested_next_time(env):
+    """طبيب جديد كُتب في البطاقة يظهر لنفس المستشفى والقسم، وفي قائمة كل الأطباء."""
+    from miniapp import data as md
+    from miniapp.submit import submit
+
+    async def run():
+        res = await submit(SimpleNamespace(bot=FakeBot(), user_data={UID: {}}), UID,
+                           _payload(doctor="Dr. Brand New"))
+        assert res["ok"]
+        assert "Dr. Brand New" in await md.doctors("Apollo Chennai", "جراحة العظام")
+        assert "Dr. Brand New" not in await md.doctors("MIOT", "جراحة العظام")
+    asyncio.run(run())
+    assert "Dr. Brand New" in md.all_doctors()
+
+
+def test_unique_names_skips_placeholders():
+    from miniapp.data import _unique
+    assert _unique(["Dr. A", " dr.  a ", None, "لم يتم التحديد", "Dr. B"]) == ["Dr. A", "Dr. B"]

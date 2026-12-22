@@ -30,6 +30,7 @@ BOOT = {
     "top_hospitals": ["Apollo Chennai", "MIOT Hospital", "Gleneagles"],
     "departments": DEPTS,
     "translators": ["ادريس", "معتز", "هاشم", "مصطفى"],
+    "doctors": ["Dr. Kumar", "Dr. Anand", "Dr. Suresh Babu", "د. أحمد منصور"],
     "schema": public_schema(),
 }
 

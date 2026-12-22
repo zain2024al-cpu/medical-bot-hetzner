@@ -112,7 +112,42 @@ async def doctors(hospital: str, department: str) -> list[str]:
         await render_doctor_selection(_Sink(), ctx)
     except Exception:
         logger.warning("miniapp doctors lookup failed", exc_info=True)
-    return list(ctx.user_data.get("report_tmp", {}).get("_doctors_list") or [])
+    names = list(ctx.user_data.get("report_tmp", {}).get("_doctors_list") or [])
+    return _unique(names + _reported_doctors(hospital, department))
+
+
+_NO_DOCTOR = {"لم يتم التحديد", "غير محدد"}
+
+
+def _unique(names) -> list[str]:
+    out, seen = [], set()
+    for n in names:
+        n = " ".join((n or "").split())
+        if n and n not in _NO_DOCTOR and n.casefold() not in seen:
+            seen.add(n.casefold())
+            out.append(n)
+    return out
+
+
+def _reported_doctors(hospital: str, department: str) -> list[str]:
+    """أسماء كُتبت في تقارير سابقة لنفس المستشفى والقسم — الاسم الجديد يُحفظ
+    بلا ربط بمستشفى، فلا يظهر في البحث المعتاد."""
+    import db.session as dbs
+    from db.models import Report
+    with dbs.SessionLocal() as s:
+        rows = (s.query(Report.doctor_name).distinct()
+                .filter(Report.hospital_name == hospital, Report.department == department,
+                        Report.doctor_name.isnot(None)).all())
+    return sorted(r[0] for r in rows)
+
+
+def all_doctors() -> list[str]:
+    """كل الأطباء المحفوظين — للاقتراح أثناء الكتابة بعد أطباء المستشفى والقسم."""
+    import db.session as dbs
+    from db.models import Doctor
+    with dbs.SessionLocal() as s:
+        rows = s.query(Doctor.full_name, Doctor.name).all()
+    return sorted(_unique((full or name) for full, name in rows))
 
 
 def top_doctors(tg_id: int, hospital: str, department: str) -> list[str]:
