@@ -102,8 +102,9 @@ def test_files_are_not_posted_as_photos_and_none_dropped():
     def go(bot, images):
         return asyncio.run(rp.publish(bot, rp.GSPublishData("departures", "خ", "🛫", ["س"], images=images)))
 
-    pdf = {"file_id": "PDF", "mime_type": "application/pdf"}
+    pdf = {"file_id": "PDF", "mime_type": "application/pdf", "width": 0}
+    img_file = {"file_id": "IMG", "mime_type": "image/jpeg", "width": 0}      # صورة أُرسلت كملف
     b = FileBot()
-    assert go(b, [{"file_id": f"P{i}", "mime_type": ""} for i in range(11)] + [pdf]) is None
-    assert [(k, len(v)) for k, v in b.posts] == [("photo", 10), ("photo", 1), ("doc", 1)]
+    assert go(b, [{"file_id": f"P{i}", "mime_type": "image/jpeg", "width": 90} for i in range(11)] + [pdf, img_file]) is None
+    assert [(k, len(v)) for k, v in b.posts] == [("photo", 10), ("photo", 1), ("doc", 2)]
     assert "تعذّر نشر 1" in go(FileBot(reject=True), [pdf])
