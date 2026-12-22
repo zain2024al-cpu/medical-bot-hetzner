@@ -35,7 +35,9 @@ BOOT = {
 
 
 async def index(r):
-    return web.FileResponse(ROOT / "miniapp" / "static" / "index.html")
+    resp = web.FileResponse(ROOT / "miniapp" / "static" / "index.html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 async def boot(r):

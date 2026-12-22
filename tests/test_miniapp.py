@@ -48,10 +48,17 @@ def test_new_consult_mapping():
     assert out["tests"] == "لا يوجد"
     assert out["followup_date"] == date(2026, 12, 30) and out["followup_time"] == "10:30"
     assert out["followup_reason"] == "متابعة"
-    # سبب العودة بلا موعد عودة لا يُحفظ (حقل مخفي)
-    out = forms.build_action_fields("periodic_followup", {
-        "complaint": "a", "diagnosis": "b", "decision": "c", "followup_reason": "x"})
-    assert out["followup_date"] is None and "followup_reason" not in out
+    # موعد العودة وسببه إلزاميان (كمسار المحادثة)، والسبب ≥ 3 أحرف
+    base = {"complaint": "a", "diagnosis": "b", "decision": "c"}
+    with pytest.raises(FormError) as e:
+        forms.build_action_fields("periodic_followup", dict(base, followup_reason="مراجعة"))
+    assert "موعد العودة" in str(e.value)
+    with pytest.raises(FormError) as e:
+        forms.build_action_fields("periodic_followup", dict(base, followup={"date": "2027-01-01"}))
+    assert "سبب العودة" in str(e.value)
+    with pytest.raises(FormError):
+        forms.build_action_fields("new_consult", dict(base, followup={"date": "2027-01-01"},
+                                                      followup_reason="ab"))
     with pytest.raises(FormError) as e:
         forms.build_action_fields("new_consult", {"complaint": "a"})
     assert "التشخيص" in str(e.value)
@@ -59,14 +66,16 @@ def test_new_consult_mapping():
 
 def test_reschedule_and_booking_mapping():
     out = forms.build_action_fields("appointment_reschedule", {
-        "cause": "doctor", "cause_details": "سافر", "followup": {"date": "2026-12-28", "time": ""}})
+        "cause": "doctor", "cause_details": "سافر", "followup": {"date": "2026-12-28", "time": ""},
+        "followup_reason": "متابعة الحالة"})
+    assert out["app_reschedule_return_reason"] == "متابعة الحالة"
     assert out["app_reschedule_reason"] == "الطبيب غير موجود — سافر"
     assert out["app_reschedule_return_date"] == date(2026, 12, 28) and out["followup_time"] == ""
     with pytest.raises(FormError):
-        forms.build_action_fields("appointment_reschedule", {"cause": "hacked",
+        forms.build_action_fields("appointment_reschedule", {"cause": "hacked", "followup_reason": "abc",
                                                              "followup": {"date": "2026-12-28"}})
     with pytest.raises(FormError):          # الموعد الجديد إجباري
-        forms.build_action_fields("appointment_reschedule", {"cause": "patient"})
+        forms.build_action_fields("appointment_reschedule", {"cause": "patient", "followup_reason": "abc"})
     out = forms.build_action_fields("appointment_booking", {
         "booking_reason": "فحوصات", "followup": {"date": "2027-01-02", "time": "09:00"}})
     assert out["medical_action"] == "حجز موعد" and out["current_flow"] == "appointment_reschedule"

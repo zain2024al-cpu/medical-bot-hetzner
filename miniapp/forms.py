@@ -13,9 +13,10 @@ from bot.handlers.user.user_reports_add_new_system.flows.app_reschedule import (
     BOOKING_ACTION, RESCHEDULE_ACTION, RESCHEDULE_CAUSES, cause_text,
 )
 
-_FOLLOWUP = {"key": "followup", "label": "📅 موعد العودة", "type": "datetime", "required": False}
+# موعد العودة وسببه إلزاميان — كمسار المحادثة (سبب العودة ≥ 3 أحرف)
+_FOLLOWUP = {"key": "followup", "label": "📅 موعد العودة", "type": "datetime", "required": True}
 _FOLLOWUP_REASON = {"key": "followup_reason", "label": "✍️ سبب العودة", "type": "text",
-                    "required": False, "show_if": "followup"}
+                    "required": True, "min": 3}
 
 ACTIONS: dict[str, dict] = {
     "new_consult": {
@@ -47,7 +48,7 @@ ACTIONS: dict[str, dict] = {
              "options": [{"value": k, "label": lbl} for k, lbl in RESCHEDULE_CAUSES]},
             {"key": "cause_details", "label": "📝 تفاصيل إضافية", "type": "text", "required": False},
             {"key": "followup", "label": "📅 موعد العودة الجديد", "type": "datetime", "required": True},
-            dict(_FOLLOWUP_REASON, show_if=None),
+            _FOLLOWUP_REASON,
         ],
     },
     "appointment_booking": {
@@ -131,13 +132,15 @@ def build_action_fields(action_key: str, values: dict) -> dict:
             raise FormError(f"قيمة غير صالحة: {f['label']}")
         if f["required"] and not v:
             missing.append(f["label"])
+        elif v and f.get("min") and len(v) < f["min"]:
+            raise FormError(f"{f['label']}: {f['min']} أحرف على الأقل")
     if missing:
         raise FormError("حقول ناقصة: " + "، ".join(missing))
 
     d, t = _parse_datetime(values.get("followup"))
     out["followup_date"] = d
     out["followup_time"] = t or ("" if d else None)
-    reason = _clean(values.get("followup_reason")) if d or action["flow"] == "appointment_reschedule" else ""
+    reason = _clean(values.get("followup_reason")) if d else ""
 
     if action["flow"] in ("new_consult", "periodic_followup"):
         out["complaint"] = _clean(values.get("complaint"))
