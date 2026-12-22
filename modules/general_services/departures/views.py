@@ -252,7 +252,7 @@ def build_success(record_id: int, hospital_label: str, publish_error=None) -> tu
         text = (
             f"✅ *تم حفظ تقرير المغادرة*  `#{record_id}`\n"
             f"الجهة الموصلة: {hospital_label}\n\n"
-            f"⚠️ *لكنه لم يصل إلى القروب*\nالسبب: {escape_markdown(publish_error)}"
+            f"⚠️ *لكن النشر في القروب لم يكتمل*\nالسبب: {escape_markdown(publish_error)}"
         )
     kb = InlineKeyboardMarkup([
         [InlineKeyboardButton("➕ مغادرة جديدة",    callback_data=f"{GSD}:start")],

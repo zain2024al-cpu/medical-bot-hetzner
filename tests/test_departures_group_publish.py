@@ -77,4 +77,33 @@ def test_services_form_does_not_claim_success():
     from modules.general_services.departures.views import build_success
     assert "ونشر" in build_success(5, "أ")[0]
     t = build_success(5, "أ", "البوت ليس عضواً")[0]
-    assert "لم يصل" in t and "ونشر" not in t
+    assert "لم يكتمل" in t and "ونشر" not in t
+
+
+def test_files_are_not_posted_as_photos_and_none_dropped():
+    from telegram import InputMediaPhoto
+
+    class FileBot(Bot):
+        def __init__(self, reject=False):
+            super().__init__(); self.posts, self.reject = [], reject
+
+        async def send_photo(self, chat_id, photo, caption=None):
+            self.posts.append(("photo", [photo]))
+
+        async def send_document(self, chat_id, document, caption=None):
+            if self.reject:
+                raise BadRequest("wrong file")
+            self.posts.append(("doc", [document]))
+
+        async def send_media_group(self, chat_id, media):
+            kind = "photo" if isinstance(media[0], InputMediaPhoto) else "doc"
+            self.posts.append((kind, [m.media for m in media]))
+
+    def go(bot, images):
+        return asyncio.run(rp.publish(bot, rp.GSPublishData("departures", "خ", "🛫", ["س"], images=images)))
+
+    pdf = {"file_id": "PDF", "mime_type": "application/pdf"}
+    b = FileBot()
+    assert go(b, [{"file_id": f"P{i}", "mime_type": ""} for i in range(11)] + [pdf]) is None
+    assert [(k, len(v)) for k, v in b.posts] == [("photo", 10), ("photo", 1), ("doc", 1)]
+    assert "تعذّر نشر 1" in go(FileBot(reject=True), [pdf])

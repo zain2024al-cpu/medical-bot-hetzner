@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
 
-from telegram import InputMediaPhoto
+from telegram import InputMediaDocument, InputMediaPhoto
 
 from config.settings import (
     ADMIN_IDS, GENERAL_SERVICES_GROUP_ID, GS_ARRIVALS_GROUP_ID, GS_NOTIFY_ADMINS,
@@ -129,6 +129,7 @@ async def publish(bot, data: GSPublishData) -> Optional[str]:
         await _send_private_copies(bot, data, text)
 
     group_id = _resolve_group_id(data.workflow_type)
+    failed_files = 0
     error = "لم يُضبط رقم القروب في إعدادات الخادم"
     if not group_id:
         logger.warning("[gs_publisher] لا مجموعة مضبوطة لتقارير %s — تُخطّى المجموعة",
@@ -137,7 +138,7 @@ async def publish(bot, data: GSPublishData) -> Optional[str]:
         group_id, error = await _send_to_group(bot, group_id, text)
 
         if data.images:
-            await _send_images(bot, group_id, data)
+            failed_files = await _send_images(bot, group_id, data)
 
         if data.documents:
             _spawn_documents_delivery(bot, group_id, data)
@@ -150,6 +151,8 @@ async def publish(bot, data: GSPublishData) -> Optional[str]:
         logger.warning("[gs_publisher] المجموعة لم تستلم تقرير %s — نُسَخ خاصة احتياطية",
                        data.workflow_type)
         await _send_private_copies(bot, data, text)
+    if not error and failed_files:
+        return f"وصل النص، لكن تعذّر نشر {failed_files} من المرفقات"
     return error
 
 
@@ -164,25 +167,32 @@ def _build_text(data: GSPublishData) -> str:
     return "\n".join(lines)
 
 
-async def _send_images(bot, group_id, data: GSPublishData) -> None:
-    file_ids = [d.get("file_id") for d in data.images if d.get("file_id")]
-    if not file_ids:
-        return
+async def _send_images(bot, group_id, data: GSPublishData) -> int:
+    """ينشر المرفقات ويُرجِع عدد ما تعذّر نشره.
+
+    ⚠️ ما أُرسل للبوت **كملف** (PDF، أو صورة بصيغة ملف) لا يُنشَر إلا كملف:
+    تيليجرام يرفض معرّف ملف داخل ألبوم صور فيسقط الألبوم كله. لذلك مجموعتان،
+    وكل ألبوم 10 كحدّ أقصى (حدّ تيليجرام) بلا إسقاط الباقي.
+    """
+    photos = [d["file_id"] for d in data.images if d.get("file_id") and not d.get("mime_type")]
+    docs = [d["file_id"] for d in data.images if d.get("file_id") and d.get("mime_type")]
     caption = f"📎 {data.workflow_icon} {data.workflow_label}"
-    if len(file_ids) == 1:
-        try:
-            await bot.send_photo(chat_id=group_id, photo=file_ids[0], caption=caption)
-        except Exception as exc:
-            logger.warning(f"[gs_publisher] photo send failed: {exc}")
-        return
-    media = [
-        InputMediaPhoto(media=fid, caption=caption if i == 0 else "")
-        for i, fid in enumerate(file_ids[:10])
-    ]
-    try:
-        await bot.send_media_group(chat_id=group_id, media=media)
-    except Exception as exc:
-        logger.warning(f"[gs_publisher] media group failed: {exc}")
+    failed = 0
+    for ids, one, field_name, media_cls in ((photos, bot.send_photo, "photo", InputMediaPhoto),
+                                            (docs, bot.send_document, "document", InputMediaDocument)):
+        for i in range(0, len(ids), 10):
+            chunk = ids[i:i + 10]
+            try:
+                if len(chunk) == 1:
+                    await one(chat_id=group_id, caption=caption, **{field_name: chunk[0]})
+                else:
+                    await bot.send_media_group(chat_id=group_id, media=[
+                        media_cls(media=fid, caption=caption if n == 0 else "")
+                        for n, fid in enumerate(chunk)])
+            except Exception as exc:
+                failed += len(chunk)
+                logger.warning(f"[gs_publisher] فشل نشر {len(chunk)} مرفق ({field_name}): {exc}")
+    return failed
 
 
 # ⚠️ مراجع قوية للمهام الخلفية: `create_task` لا يحتفظ بمرجع لمهمته، والمهمة
