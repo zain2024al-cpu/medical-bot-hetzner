@@ -604,21 +604,28 @@ def set_patient_archived(patient_id: int, archived: bool) -> Optional[str]:
         return None
 
 
+def _exited_clause(Patient):
+    """سُجّل خروجه. ⚠️ ليس مرادفاً لـ`archived_at`: المسافر يبقى ظاهراً في كل
+    القوائم (archived_at فارغ) ويُعرَف خروجه بـ`exit_type`."""
+    from sqlalchemy import or_
+    return or_(Patient.archived_at.isnot(None), Patient.exit_type.isnot(None))
+
+
 def get_patients_paginated_by_archive(
     page: int = 0, per_page: int = 10, archived: bool = False,
 ) -> tuple:
     """نفس فلتر `get_patients_paginated` (استبعاد المرافقين) لكن مقسوماً حسب
     حالة الأرشفة — لشاشة "🧳 أرشيف المسافرين" في الأدمن.
 
-    archived=False ⇒ المرضى النشطون (`archived_at IS NULL`).
-    archived=True  ⇒ المسافرون المؤرشفون فقط.
+    archived=True  ⇒ من سُجّل خروجه (سفر/وفاة/أرشفة قديمة).
+    archived=False ⇒ الباقون.
 
     Returns: (patients_list, total_count, total_pages)
     """
     try:
         from db.session import SessionLocal
         from db.models import Patient
-        from sqlalchemy import or_
+        from sqlalchemy import func, or_
 
         with SessionLocal() as session:
             base_query = session.query(Patient).filter(
@@ -629,9 +636,9 @@ def get_patients_paginated_by_archive(
                 Patient.full_name != "",
             )
             if archived:
-                base_query = base_query.filter(Patient.archived_at.isnot(None))
+                base_query = base_query.filter(_exited_clause(Patient))
             else:
-                base_query = base_query.filter(Patient.archived_at.is_(None))
+                base_query = base_query.filter(~_exited_clause(Patient))
 
             total_count = base_query.count()
             total_pages = (total_count + per_page - 1) // per_page
@@ -639,7 +646,7 @@ def get_patients_paginated_by_archive(
             # المؤرشفون: الأحدث سفراً أولاً. النشطون: أبجدياً (قائمة طويلة
             # يبحث فيها الأدمن بالاسم، لا بترتيب الإضافة).
             order = (
-                Patient.archived_at.desc() if archived else Patient.full_name.asc()
+                func.coalesce(Patient.exit_date, Patient.archived_at).desc() if archived else Patient.full_name.asc()
             )
             patients = (
                 base_query.order_by(order)
@@ -673,7 +680,7 @@ def get_archived_patients_count() -> int:
         with SessionLocal() as session:
             return session.query(Patient).filter(
                 or_(Patient.patient_type != "companion", Patient.patient_type.is_(None)),
-                Patient.archived_at.isnot(None),
+                _exited_clause(Patient),
             ).count()
     except Exception:
         return 0

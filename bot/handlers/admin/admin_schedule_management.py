@@ -793,8 +793,10 @@ async def handle_patient_archive_menu(update: Update, context: ContextTypes.DEFA
     await query.answer()
 
     try:
-        from services.patients_service import get_patients_count, get_archived_patients_count
-        active_count = get_patients_count()
+        from services.patients_service import (
+            get_archived_patients_count, get_patients_paginated_by_archive,
+        )
+        active_count = get_patients_paginated_by_archive(per_page=1)[1]
         archived_count = get_archived_patients_count()
     except Exception as e:
         logger.error(f"❌ [parch] خطأ في تحميل الأعداد: {e}", exc_info=True)
@@ -815,11 +817,11 @@ async def handle_patient_archive_menu(update: Update, context: ContextTypes.DEFA
 
     await query.edit_message_text(
         "🚪 **سفر / وفاة**\n\n"
-        "عند تسجيل سفر أو وفاة مريض يتحدّث كل شيء معاً:\n"
-        "• يختفي من قوائم المترجمين\n"
-        "• يُجمَّد ملف إقامته (ومرافقيه المغادرين معه)\n"
-        "• يظهر لمختص الخدمات في 🛫 المغادرين لتوثيق المغادرة\n"
-        "• السفر يُنشر في قروب المغادرين\n\n"
+        "✈️ **السفر:**\n"
+        "• يُنشر في قروب المغادرين، ويظهر لمختص الخدمات لتوثيق المغادرة\n"
+        "• يبقى المريض ظاهراً في كل القوائم\n"
+        "• يختفي من الإقامات فقط، بعد توثيق الخدمات للمغادرة\n\n"
+        "🕊️ **الوفاة:** يختفي من قوائم المترجمين والإقامات مباشرة\n\n"
         "✅ **لا يُحذف أي شيء** — تقاريره السابقة تبقى في الإحصائيات.\n"
         "↩️ يمكن إرجاعه في أي وقت إن عاد.\n\n"
         f"⏳ **بانتظار توثيق الخدمات:** {pending_count}",

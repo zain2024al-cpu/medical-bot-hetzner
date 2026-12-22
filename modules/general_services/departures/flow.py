@@ -434,9 +434,10 @@ async def _dispatch_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 mark_documented, mark_documented_by_arrival_ids,
             )
             exit_pid = context.user_data.pop(_EXIT_PID_KEY, None)
+            _by = update.effective_user.id if update.effective_user else None
             if exit_pid:
-                mark_documented(exit_pid)
-            mark_documented_by_arrival_ids(session.arrival_patient_ids)
+                mark_documented(exit_pid, _by)
+            mark_documented_by_arrival_ids(session.arrival_patient_ids, _by)
         except Exception as exc:
             logger.error(f"[departures] save failed: {exc}", exc_info=True)
             text, kb = build_error("فشل حفظ البيانات. حاول مجدداً.")

@@ -9,10 +9,13 @@
 #   • «سافر» في الإقامات (ResidencyPerson.frozen_at)          ⇒ ملف الإقامة فقط
 # فيكون المريض «مسافراً» في بوت و«نشطاً» في آخر.
 #
-# الآن: الأدمن يبدأ (قرار المستخدم 2026-12-12) ⇒ `apply_exit` يؤرشف المريض
-# ومرافقيه المغادرين معه ويجمّد ملفات إقامتهم، ويتركه «⏳ بانتظار توثيق
-# المغادرة» في بوت الخدمات. وعند توثيق مختص الخدمات للمغادرة يُستدعى
-# `mark_documented_by_arrival_ids` فيخرج من قائمة الانتظار.
+# الآن: الأدمن يبدأ (قرار المستخدم 2026-12-12) ⇒ `apply_exit` يسجّل الخروج
+# ويتركه «⏳ بانتظار توثيق المغادرة» في بوت الخدمات.
+#
+# ⚠️ **المسافر لا يُخفى من أي قائمة** (قرار المستخدم 2026-12-23): يبقى ظاهراً
+# للمترجمين وغيرهم دائماً (archived_at يبقى NULL)، ويختفي من **الإقامات فقط**
+# وعند توثيق الخدمات لا قبله (`mark_documented*` هي التي تجمّد).
+# الوفاة كما كانت: إخفاء وتجميد فور تسجيل الأدمن.
 #
 # ⚠️ الربط بين الأنظمة **بالاسم** (لا مفتاح مشترك بين Patient وArrivalPatient
 # وResidencyPerson) — نفس أسلوب pcdel في patients_service. لذلك كل خطوة هنا
@@ -86,6 +89,27 @@ def _residency_people(session, patient_name: str):
     return root, kids
 
 
+def _freeze_residency(name: str, companions: list[str], by_id: Optional[int] = None) -> int:
+    """يُخرج المريض ومن غادر معه من قوائم الإقامات. يُرجِع عدد من جُمِّد."""
+    from db.session import SessionLocal
+    try:
+        from modules.residency.models import freeze_person
+        with SessionLocal() as s:
+            root, kids = _residency_people(s, name)
+            ids = ([root.id] if root else []) + [k.id for k in kids if _clean(k.name) in companions]
+        return sum(1 for pid in ids if freeze_person(pid, by_id))
+    except Exception as exc:
+        logger.error(f"[exit] فشل تجميد الإقامة لـ {name!r}: {exc}", exc_info=True)
+        return 0
+
+
+def _exit_companions(p) -> list[str]:
+    try:
+        return json.loads(p.exit_companions or "[]")
+    except Exception:
+        return []
+
+
 def apply_exit(patient_id: int, exit_type: str, exit_date: str,
                companions: list[str], note: str = "",
                by_id: Optional[int] = None, by_name: str = "") -> Optional[dict]:
@@ -101,13 +125,14 @@ def apply_exit(patient_id: int, exit_type: str, exit_date: str,
 
     companions = [_clean(c) for c in (companions or []) if _clean(c)]
     now = datetime.utcnow()
+    hide = exit_type == EXIT_DECEASED      # المسافر يبقى ظاهراً — انظر رأس الملف
     try:
         with SessionLocal() as s:
             p = s.query(Patient).filter_by(id=patient_id).first()
             if not p:
                 return None
             name = _clean(p.full_name)
-            p.archived_at = now
+            p.archived_at = now if hide else None
             p.exit_type = exit_type
             p.exit_date = exit_date
             p.exit_note = (note or "").strip() or None
@@ -115,7 +140,7 @@ def apply_exit(patient_id: int, exit_type: str, exit_date: str,
             p.exit_by_name = by_name or None
             p.exit_companions = json.dumps(companions, ensure_ascii=False)
             p.exit_documented_at = None
-            if companions:
+            if companions and hide:
                 (s.query(Patient)
                  .filter(Patient.companion_of_id == patient_id,
                          Patient.full_name.in_(companions))
@@ -125,15 +150,7 @@ def apply_exit(patient_id: int, exit_type: str, exit_date: str,
         logger.error(f"[exit] فشل تسجيل الخروج id={patient_id}: {exc}", exc_info=True)
         return None
 
-    frozen = 0
-    try:
-        from modules.residency.models import freeze_person
-        with SessionLocal() as s:
-            root, kids = _residency_people(s, name)
-            ids = ([root.id] if root else []) + [k.id for k in kids if _clean(k.name) in companions]
-        frozen = sum(1 for pid in ids if freeze_person(pid, by_id))
-    except Exception as exc:
-        logger.error(f"[exit] فشل تجميد الإقامة لـ {name!r}: {exc}", exc_info=True)
+    frozen = _freeze_residency(name, companions, by_id) if hide else 0
 
     logger.info(f"[exit] {exit_type} id={patient_id} name={name!r} "
                 f"companions={len(companions)} residency_frozen={frozen}")
@@ -213,9 +230,8 @@ def pending_documentation() -> list[dict]:
         with SessionLocal() as s:
             rows = (s.query(Patient)
                     .filter(Patient.exit_type.isnot(None),
-                            Patient.archived_at.isnot(None),
                             Patient.exit_documented_at.is_(None))
-                    .order_by(Patient.archived_at.asc()).all())
+                    .order_by(Patient.exit_date.asc(), Patient.id.asc()).all())
             for p in rows:
                 try:
                     comps = json.loads(p.exit_companions or "[]")
@@ -239,7 +255,8 @@ def get_exit(patient_id: int) -> Optional[dict]:
     return None
 
 
-def mark_documented(patient_id: int) -> None:
+def mark_documented(patient_id: int, by_id: Optional[int] = None) -> None:
+    """وثّقت الخدمات المغادرة ⇒ يخرج من الانتظار ويختفي من الإقامات."""
     from db.session import SessionLocal
     from db.models import Patient
     try:
@@ -247,32 +264,45 @@ def mark_documented(patient_id: int) -> None:
             p = s.query(Patient).filter_by(id=patient_id).first()
             if p and p.exit_type and p.exit_documented_at is None:
                 p.exit_documented_at = datetime.utcnow()
+                name, companions = _clean(p.full_name), _exit_companions(p)
                 s.commit()
+                _freeze_residency(name, companions, by_id)
     except Exception as exc:
         logger.error(f"[exit] فشل تعليم التوثيق id={patient_id}: {exc}", exc_info=True)
 
 
-def mark_documented_by_arrival_ids(arrival_ids: list[int]) -> int:
-    """بعد حفظ تقرير مغادرة في الخدمات: من كان منهم بانتظار التوثيق يخرج منها."""
+def mark_documented_by_arrival_ids(arrival_ids: list[int], by_id: Optional[int] = None) -> int:
+    """بعد حفظ تقرير مغادرة في الخدمات: يخرج من «بانتظار التوثيق» من كان فيها،
+    ويختفي الجميع من الإقامات. يُرجِع عدد من كان بانتظار التوثيق.
+
+    المرافقون: من حدّدهم الأدمن إن كان قد سجّل الخروج (فالباقون لم يغادروا)،
+    وإلا كل مرافقي سجلّ الوصول لأن نموذج الخدمات يُخرجهم معه جميعاً."""
     if not arrival_ids:
         return 0
     from db.session import SessionLocal
-    from db.models import Patient, ArrivalPatient
-    n = 0
+    from db.models import Patient, ArrivalPatient, ArrivalCompanion
+    n, to_freeze = 0, []
     try:
         with SessionLocal() as s:
-            names = [a.name for a in s.query(ArrivalPatient)
-                     .filter(ArrivalPatient.id.in_(arrival_ids)).all() if a.name]
-            if not names:
-                return 0
-            rows = (s.query(Patient)
-                    .filter(Patient.full_name.in_(names),
-                            Patient.exit_type.isnot(None),
-                            Patient.exit_documented_at.is_(None)).all())
-            for p in rows:
-                p.exit_documented_at = datetime.utcnow()
-                n += 1
+            for a in s.query(ArrivalPatient).filter(ArrivalPatient.id.in_(arrival_ids)).all():
+                if not a.name:
+                    continue
+                exits = s.query(Patient).filter(Patient.full_name == a.name,
+                                                Patient.exit_type.isnot(None)).all()
+                for p in exits:
+                    if p.exit_documented_at is None:
+                        p.exit_documented_at = datetime.utcnow()
+                        n += 1
+                if exits:
+                    companions = [c for p in exits for c in _exit_companions(p)]
+                else:
+                    companions = [_clean(c.name) for c in s.query(ArrivalCompanion)
+                                  .filter(ArrivalCompanion.patient_id == a.id).all()]
+                to_freeze.append((_clean(a.name), companions))
             s.commit()
     except Exception as exc:
         logger.error(f"[exit] فشل تعليم التوثيق للوصول {arrival_ids}: {exc}", exc_info=True)
+        return n
+    for name, companions in to_freeze:
+        _freeze_residency(name, companions, by_id)
     return n

@@ -197,6 +197,7 @@ def _fetch_candidates(page: int, query: str = "") -> tuple[list, int, int]:
         q = s.query(Patient).filter(
             Patient.full_name.isnot(None), Patient.full_name != "",
             Patient.archived_at.is_(None),        # لم يسافر (أرشيف المسافرين)
+            Patient.exit_type.is_(None),          # المسافر لا يُؤرشَف — يُعرَف بـexit_type
             Patient.gs_onboarded_at.is_(None),    # لم يُدخَل مسبقاً
             or_(Patient.patient_type != "companion", Patient.patient_type.is_(None)),
         )
