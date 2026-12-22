@@ -2388,6 +2388,29 @@ async def save_report_to_database(query, context, flow_type):
         if not new_report.translator_id:
             logger.warning(f"⚠️ SAVE WARNING: Report saving WITHOUT translator_id! translator_name={actual_translator_name}, user_id={user_id}")
 
+        # ✏️ تعديل تقرير منشور من بطاقة الـ Mini App (miniapp/edit.py): الأعمدة
+        # نفسها تُكتب على التقرير الموجود، وإعادة النشر على المستدعي. تاريخ
+        # التقرير ومُنشئه ورسالة المجموعة لا تتغيّر.
+        if data.get("_edit_report_id"):
+            existing = session.get(Report, data["_edit_report_id"])
+            if existing is None:
+                raise ValueError("التقرير المطلوب تعديله غير موجود")
+            fixed = {"id", "report_date", "created_at", "submitted_by_user_id",
+                     *(data.get("_edit_keep") or ())}
+            for column in Report.__table__.columns.keys():
+                if column in new_report.__dict__ and column not in fixed:
+                    setattr(existing, column, getattr(new_report, column))
+            session.commit()
+            session.close()
+            try:
+                from .oncology_plan import commit_pending_plans
+                commit_pending_plans(data, actor_id=user_id, actor_name=actual_translator_name)
+            except Exception:
+                logger.exception("⚠️ فشل تحديث الخطة العلاجية بعد التعديل — التقرير محفوظ")
+            context.user_data["_edited_report_id"] = data["_edit_report_id"]
+            logger.info(f"✏️ EDITED Report #{data['_edit_report_id']} (user={user_id}, action={final_medical_action})")
+            return
+
         session.add(new_report)
         session.commit()
         session.refresh(new_report)

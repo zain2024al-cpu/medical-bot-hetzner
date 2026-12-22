@@ -97,7 +97,7 @@ textarea{min-height:64px;resize:vertical}
   </div>
   <div id="form" class="hidden">
     <div class="card">
-      <h2>بيانات الحالة</h2>
+      <h2 id="caseTitle">بيانات الحالة</h2>
       <div class="f combo" id="f-patient"></div>
       <div class="f combo" id="f-hospital"></div>
       <div class="f combo" id="f-department"></div>
@@ -130,6 +130,7 @@ const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const DEMO = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && new URLSearchParams(location.search).has("demo");
 const INIT = (tg && tg.initData) || (DEMO ? "demo" : "");
+const EDIT_ID = new URLSearchParams(location.search).get("edit");   // تعديل تقرير منشور
 const DRAFT_KEY = "miniapp_draft_v1";
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -274,7 +275,7 @@ function CategoryButtons(host, opt){
 }
 
 // ── الحالة ───────────────────────────────────────────────────────────────────
-let B=null, deptItems=[], C={}, plans={}, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false, sending=false, published=false;
+let B=null, deptItems=[], C={}, plans={}, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false, sending=false, published=false, lenient=[];
 let subChips=null, subWrap=null, nonce=String(Date.now())+Math.random().toString(36).slice(2);
 
 function deptSearchItems(){
@@ -315,10 +316,12 @@ async function loadDoctors(){
       (B.doctors||[]).filter(n=>!own.has(norm(n))).map(n=>({value:n,label:n,hint:"محفوظ سابقاً"}))); }catch(e){}
 }
 
+let EDIT_REPORT=null;
 function renderAction(key){
   actionKey=key; actionInputs={}; plans={};
   const a=B.schema.actions.find(x=>x.key===key); const box=$("actionFields"); box.innerHTML="";
-  $("actionCard").classList.toggle("hidden",!a); $("gateCard").classList.toggle("hidden",!(a&&a.gate));
+  if(EDIT_ID && key!==EDIT_REPORT.action) lenient=[]; else if(EDIT_ID) lenient=EDIT_REPORT.lenient;
+  $("actionCard").classList.toggle("hidden",!a); $("gateCard").classList.toggle("hidden",!(a&&a.gate)||!!EDIT_ID);
   if(!a) return; $("actionTitle").textContent=a.label;
   a.fields.forEach(f=>{
     const w=el("div",f.type==="head"?"sect":"f"); w.dataset.key=f.key; w._f=f; actionInputs[f.key]=w; box.append(w);
@@ -346,7 +349,7 @@ function renderAction(key){
       t.append(new Option("بدون وقت",""));
       for(let h=7;h<=22;h++){ for(const m of ["00","30"]){ const v=String(h).padStart(2,"0")+":"+m; const h12=((h+11)%12)+1; t.append(new Option(h12+":"+m+(h<12?" ص":" م"),v)); } }
       r.append(d,t); w.append(r); d.addEventListener("change",changed); t.addEventListener("change",changed);
-      w._get=()=>d.value?{date:d.value,time:t.value}:null; w._set=(v)=>{ d.value=(v&&v.date)||""; t.value=(v&&v.time)||""; };
+      w._get=()=>d.value?{date:d.value,time:t.value}:null; w._set=(v)=>{ d.value=(v&&v.date)||""; const c=(v&&v.time)||""; if(c&&![...t.options].some(o=>o.value===c)) t.append(new Option(c,c)); t.value=c; };
     }
     w.append(el("div","emsg","هذا الحقل مطلوب"));
   });
@@ -378,7 +381,7 @@ function refreshFields(){
     const f=w._f, show=visible(f,got); w.classList.toggle("hidden",!show); if(!show) return;
     if(f.type==="head"){ w.lastChild.textContent=planNote(f.plan,got); return; }
     const v=w._get(); if(v) got[f.key]=v;
-    w._must = f.required && !(f.optional_when&&flag(f.optional_when,got)) && !(f.key==="chemo_per_cycle"&&planOf("chemo",got));
+    w._must = f.required && !(f.optional_when&&flag(f.optional_when,got)) && !(f.key==="chemo_per_cycle"&&planOf("chemo",got)) && !lenient.includes(f.key);
     w._req.classList.toggle("hidden",!w._must);
     if(w._sugg){ const p=f.plan&&f.key===f.plan+"_current"?planOf(f.plan,got):null; const n=p?p.last+1:0;
       const on=!!p && !v && n<=num(got[f.plan+"_total"]); w._sugg.classList.toggle("hidden",!on);
@@ -386,7 +389,7 @@ function refreshFields(){
   });
 }
 function planNote(k,got){
-  const p=plans[k]; if(!p) return C.patient.value==null?"":"لا توجد خطة محفوظة لهذا المريض — أدخل العدد الكلي مرة واحدة";
+  const p=plans[k]; if(!p) return EDIT_ID||C.patient.value==null?"":"لا توجد خطة محفوظة لهذا المريض — أدخل العدد الكلي مرة واحدة";
   if(!planOf(k,got)) return "خطة جديدة — السابقة ستُحفظ كمكتملة";
   return (p.last>=p.total?"✅ اكتملت الخطة المحفوظة: ":"📋 الخطة المحفوظة: ")+"آخر مسجّل "+p.last+" من "+p.total;
 }
@@ -398,6 +401,7 @@ function onNewPlan(k){ const on=!!actionInputs[k+"_new"]._get();
 async function loadPlans(){
   const a=B.schema.actions.find(x=>x.key===actionKey); if(!a||!a.fields.some(f=>f.plan)) return;
   const pid=C.patient.value, key=actionKey; let got={};
+  if(EDIT_ID) return;            // التعديل يصحّح أرقام التقرير نفسه لا الخطة التالية
   if(pid!=null){ try{ got=(await api("/api/plans?patient="+encodeURIComponent(pid))).plans||{}; }catch(e){ toast("⚠️ تعذّر تحميل خطة المريض المحفوظة — أعد اختيار المريض"); } }
   if(pid!==C.patient.value||key!==actionKey) return;
   plans=got;
@@ -461,13 +465,14 @@ function collect(){
     patient: C.patient.value!=null?{id:C.patient.value,name:C.patient.label}:null,
     hospital:C.hospital.value, department:deptValue(), main_department: subWrap?C.department.value:null,
     doctor:C.doctor.value, action:actionKey, values,
-    gate: actionKey && B.schema.actions.find(a=>a.key===actionKey).gate ? {choice:gateChips.value,count:countChips.value,reason:$("gateReason").value.trim(),
+    edit_id: EDIT_ID||undefined,
+    gate: !EDIT_ID && actionKey && B.schema.actions.find(a=>a.key===actionKey).gate ? {choice:gateChips.value,count:countChips.value,reason:$("gateReason").value.trim(),
       files: files.filter(f=>f.status==="ok").map(f=>f.file_id),
       _tiles: files.filter(f=>f.status==="ok").map(f=>({file_id:f.file_id,kind:f.kind,name:f.name}))} : null,
     translator:C.translator.value, nonce,
   };
 }
-function saveDraft(){ if(restoring||published||!B) return; try{ localStorage.setItem(DRAFT_KEY,JSON.stringify(collect())); }catch(e){} }
+function saveDraft(){ if(EDIT_ID||restoring||published||!B) return; try{ localStorage.setItem(DRAFT_KEY,JSON.stringify(collect())); }catch(e){} }
 function readDraft(){
   let d=null; try{ d=JSON.parse(localStorage.getItem(DRAFT_KEY)||"null"); }catch(e){}
   return d && (d.patient||d.hospital||d.department||d.doctor||d.action) ? d : null;
@@ -486,7 +491,7 @@ function askDraft(d){
 async function restoreDraft(d){
   restoring=true;
   try{
-    if(d.patient){ const p=B.patients.find(x=>x.id===d.patient.id); if(p) C.patient.set(p.id,p.name); }
+    if(d.patient){ const p=B.patients.find(x=>x.id===d.patient.id); if(p) C.patient.set(p.id,p.name); else if(EDIT_ID){ B.patients.push(d.patient); C.patient.items.push({value:d.patient.id,label:d.patient.name}); C.patient.set(d.patient.id,d.patient.name); } }
     if(d.hospital){ C.hospital.set(d.hospital); await loadDeptTop(); }
     if(d.main_department){ const it=deptItems.find(x=>x.value===d.main_department); if(it){ C.department.set(it.value,it.label); onDepartment(it); subChips&&subChips.set(d.department); } }
     else if(d.department){ C.department.set(d.department); }
@@ -517,7 +522,7 @@ function validate(){
     else if(v && w._f.plan && w._f.key===w._f.plan+"_current" && num(v)>num(actionInputs[w._f.plan+"_total"]._get())){ em.textContent="أكبر من العدد الكلي — عدّل أحدهما"; bad(w); }
     else if(v && w._f.key==="chemo_session_number" && num(actionInputs.chemo_per_cycle._get())>1 && num(v)>num(actionInputs.chemo_per_cycle._get())){ em.textContent="أكبر من عدد الجلسات في الدورة"; bad(w); } });
   const a=actionKey&&B.schema.actions.find(x=>x.key===actionKey);
-  if(a&&a.gate){ if(!gateChips.value) bad($("f-gate")); else if(gateChips.value==="no" && !$("gateReason").value.trim()) bad($("f-gate-reason")); }
+  if(a&&a.gate&&!EDIT_ID){ if(!gateChips.value) bad($("f-gate")); else if(gateChips.value==="no" && !$("gateReason").value.trim()) bad($("f-gate-reason")); }
   if(first){ first.scrollIntoView({behavior:"smooth",block:"center"}); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("error"); }
   return !first;
 }
@@ -526,19 +531,20 @@ async function send(){
   if(sending) return; if(!validate()){ toast("⚠️ أكمل الحقول المعلّمة بالأحمر"); return; }
   if(gateChips.value==="yes" && files.some(f=>f.status==="up")){ toast("⏳ انتظر حتى يكتمل رفع الملفات"); return; }
   if(gateChips.value==="yes" && files.some(f=>f.status==="bad")){ toast("⚠️ ملف لم يُرفع — أعد المحاولة أو احذفه"); $("f-gate-files").scrollIntoView({behavior:"smooth",block:"center"}); return; }
-  sending=true; setBtn("⏳ جاري النشر…",false);
+  sending=true; setBtn(EDIT_ID?"⏳ جاري الحفظ…":"⏳ جاري النشر…",false);
   try{
     const r=await api("/api/submit",{method:"POST",body:JSON.stringify(collect())});
     if(r&&r.ok){
-      published=true; dropDraft();
+      published=true; if(!EDIT_ID) dropDraft();
       tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("success");
-      toast(r.awaiting_files ? "📎 "+r.message : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
+      toast(r.edited ? (r.republished ? "✅ تم حفظ التعديل وإعادة نشر التقرير #"+r.report_id : "⚠️ "+r.message) : r.awaiting_files ? "📎 "+r.message : "✅ تم حفظ التقرير ونشره"+(r.report_id?" (رقم "+r.report_id+")":""), 2500);
       setTimeout(()=>tg?tg.close():null, 1800); return;
     }
     toast("❌ "+((r&&(r.error||r.message))||"تعذّر الحفظ"), 6000);
   }catch(e){ toast("❌ "+e.message, 6000); }
-  sending=false; setBtn("📤 نشر التقرير",true);
+  sending=false; setBtn(SEND_LABEL,true);
 }
+const SEND_LABEL = EDIT_ID ? "💾 حفظ التعديل وإعادة النشر" : "📤 نشر التقرير";
 function setBtn(text,enabled){
   if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText(text); enabled?tg.MainButton.enable():tg.MainButton.disable(); if(!enabled) tg.MainButton.showProgress(); else tg.MainButton.hideProgress(); }
   const b=$("fallbackBtn"); b.textContent=text; b.disabled=!enabled;
@@ -547,7 +553,8 @@ function setBtn(text,enabled){
 // ── الإقلاع ──────────────────────────────────────────────────────────────────
 async function boot(){
   if(!INIT){ $("loading").textContent="افتح هذا النموذج من زر البوت داخل تيليجرام."; return; }
-  try{ B=await api("/api/bootstrap"); }catch(e){ $("loading").textContent="❌ "+e.message; return; }
+  try{ B=await api("/api/bootstrap");
+    if(EDIT_ID){ EDIT_REPORT=await api("/api/report?id="+encodeURIComponent(EDIT_ID)); if(EDIT_REPORT.error) throw new Error(EDIT_REPORT.error); } }catch(e){ $("loading").textContent="❌ "+e.message; return; }
   C.patient=Combo($("f-patient"),{label:"👤 المريض",required:true,placeholder:"اكتب اسم المريض…",onChange:()=>loadPlans()});
   C.patient.setItems(B.patients.map(p=>({value:p.id,label:p.name})), B.top_patients);
   C.hospital=Combo($("f-hospital"),{label:"🏥 المستشفى",required:true,onChange:onHospital,allTitle:"كل المستشفيات"});
@@ -569,11 +576,11 @@ async function boot(){
   $("fileInput").addEventListener("change",(e)=>{ addFiles(Array.from(e.target.files||[])); e.target.value=""; });
   await loadDeptTop(); updateDoctorState();
   $("loading").classList.add("hidden");
-  const d=readDraft();
-  if(d && await askDraft(d)) await restoreDraft(d); else dropDraft();
+  if(EDIT_ID){ document.title="تعديل التقرير #"+EDIT_REPORT.id; $("caseTitle").textContent="✏️ تعديل التقرير #"+EDIT_REPORT.id; await restoreDraft(EDIT_REPORT); }
+  else { const d=readDraft(); if(d && await askDraft(d)) await restoreDraft(d); else dropDraft(); }
   $("form").classList.remove("hidden");
-  if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText("📤 نشر التقرير"); tg.MainButton.show(); tg.MainButton.onClick(send); }
-  else { $("fallbackBtn").classList.remove("hidden"); }
+  if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText(SEND_LABEL); tg.MainButton.show(); tg.MainButton.onClick(send); }
+  else { $("fallbackBtn").textContent=SEND_LABEL; $("fallbackBtn").classList.remove("hidden"); }
   $("fallbackBtn").addEventListener("click",send);
 }
 boot();

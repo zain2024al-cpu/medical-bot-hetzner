@@ -49,8 +49,11 @@ def take_uploads(tg_id: int, file_ids) -> list[dict]:
     return out
 
 
-def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
-    """(report_tmp، هل ينتظر مرفقات؟) أو FormError."""
+def build_report_tmp(payload: dict, tg_id: int, original=None, lenient=()) -> tuple[dict, bool]:
+    """(report_tmp، هل ينتظر مرفقات؟) أو FormError.
+
+    original: التقرير المنشور عند تعديله (miniapp/edit.py) — مريضه مقبول ولو لم
+    يعد ظاهراً في القوائم، ولا تُسأل حالة التقرير الطبي من جديد."""
     payload = payload or {}
     action = str(payload.get("action") or "")
     p = payload.get("patient") or {}
@@ -59,6 +62,8 @@ def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
     except (TypeError, ValueError):
         raise FormError("اختر المريض من القائمة")
     visible = {x["id"]: x["name"] for x in md.patients()}
+    if original is not None and original.patient_id:
+        visible.setdefault(original.patient_id, original.patient_name)
     if pid not in visible:
         raise FormError("المريض غير موجود أو غير متاح")
 
@@ -76,9 +81,14 @@ def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
         "doctor_name": req("doctor", "الطبيب"),
         "_source": "miniapp",
     }
-    plans = md.patient_plans(pid) if action == "oncology" else None
-    tmp.update(build_action_fields(action, payload.get("values") or {}, plans))
-    gate, wants_files = build_gate_fields(action, payload.get("gate"))
+    values = payload.get("values") or {}
+    if original is not None:
+        tmp.update(build_action_fields(action, values, lenient=lenient), _values=values)
+        gate, wants_files = {}, False
+    else:
+        plans = md.patient_plans(pid) if action == "oncology" else None
+        tmp.update(build_action_fields(action, values, plans))
+        gate, wants_files = build_gate_fields(action, payload.get("gate"))
     tmp.update(gate)
     if wants_files:
         files = take_uploads(tg_id, (payload.get("gate") or {}).get("files"))
@@ -87,7 +97,8 @@ def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
             tmp["_medical_report_step_done"] = True
             wants_files = False
 
-    name = str(payload.get("translator") or "").strip() or md.my_translator_name(tg_id)
+    name = str(payload.get("translator") or "").strip() or (
+        original.translator_name if original is not None else md.my_translator_name(tg_id))
     if name:
         tmp["translator_name"] = name
         try:
@@ -143,6 +154,9 @@ async def save(bot, tg_id: int, report_tmp: dict) -> dict:
 
 
 async def submit(application, tg_id: int, payload: dict) -> dict:
+    if payload.get("edit_id"):
+        from miniapp.edit import submit_edit
+        return await submit_edit(application, tg_id, payload)
     report_tmp, wants_files = build_report_tmp(payload, tg_id)
     if wants_files:
         from miniapp.handlers import ask_for_attachments

@@ -397,10 +397,12 @@ def public_plans(plans: dict) -> dict:
     return out
 
 
-def build_action_fields(action_key: str, values: dict, plans: dict | None = None) -> dict:
+def build_action_fields(action_key: str, values: dict, plans: dict | None = None,
+                        lenient=()) -> dict:
     """يحوّل قيم النموذج إلى مفاتيح report_tmp كما تكتبها مسارات المحادثة.
 
-    plans: خطط العلاج النشطة للمريض من قاعدة البيانات (لا من المتصفح)."""
+    plans: خطط العلاج النشطة للمريض من قاعدة البيانات (لا من المتصفح).
+    lenient: حقول إلزامية يُقبل فراغها لأنها فارغة أصلاً في التقرير المُعدَّل."""
     action = ACTIONS.get(action_key)
     if not action:
         raise FormError("نوع إجراء غير مدعوم")
@@ -414,7 +416,7 @@ def build_action_fields(action_key: str, values: dict, plans: dict | None = None
         required = f["required"] and not (f.get("optional_when") and _flag(f["optional_when"], got))
         if f["key"] == "chemo_per_cycle" and _usable_plan(plans, "chemo") and not got.get("chemo_new"):
             required = False             # الخطة المحفوظة تحمل العدد أصلاً
-        if required and not v:
+        if required and not v and f["key"] not in lenient:
             missing.append(f["label"])
         got[f["key"]] = v if v else f.get("empty", v)
     if missing:
@@ -440,10 +442,11 @@ def _new_consult(got, out, plans):
 
 
 def _reschedule(got, out, plans):
-    cause = cause_text(dict(RESCHEDULE_CAUSES)[got["cause"]])
     details = got.get("cause_details")
+    # بلا سبب: تقرير قديم سببه نص حر (تعديل فقط)
+    cause = cause_text(dict(RESCHEDULE_CAUSES)[got["cause"]]) if got["cause"] else ""
     out["app_reschedule_cause"] = cause
-    out["app_reschedule_reason"] = f"{cause} — {details}" if details else cause
+    out["app_reschedule_reason"] = " — ".join(x for x in (cause, details) if x)
     out["app_reschedule_return_date"] = out["followup_date"]
     out["app_reschedule_return_reason"] = got["followup_reason"]
 
@@ -484,7 +487,7 @@ def _dialysis(got, out, plans):
 def _pending_plan(key: str, label: str, got: dict, plan: dict | None) -> dict:
     """نفس القاموس الذي تجمعه شاشات الخطة؛ يُطبَّق في commit_pending_plans بعد الحفظ."""
     total, cur = got[f"{key}_total"], got[f"{key}_current"]
-    if cur > total:
+    if cur and total and cur > total:
         raise FormError(f"{label}: الرقم الحالي ({cur}) أكبر من العدد الكلي ({total}) — عدّل أحدهما")
     p = {"total": total, "current": cur, "done": True}
     if plan and got.get(f"{key}_new") and (plan.get("current_session") or 0) >= plan["total_sessions"]:

@@ -603,3 +603,156 @@ def test_plans_endpoint_and_top_actions(plan_env, monkeypatch):
 def test_action_groups_are_contiguous():
     groups = [a["group"] for a in forms.public_schema()["actions"]]
     assert [g for i, g in enumerate(groups) if i == 0 or groups[i - 1] != g] == forms.GROUPS
+
+
+# ── تعديل تقرير منشور من البطاقة نفسها ───────────────────────────────────────
+class EditBot(FakeBot):
+    def __init__(self):
+        super().__init__()
+        self.deleted = []
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append(message_id)
+
+
+@pytest.fixture
+def edit_env(plan_env, monkeypatch):
+    import bot.handlers.user.user_reports_edit as ure
+    monkeypatch.setattr(ure, "SessionLocal", plan_env.SL)
+    monkeypatch.setattr("services.report_groups.resolve_report_card_group_id", lambda rid: -100)
+    monkeypatch.setattr("bot.shared_auth.is_admin", lambda uid: False)
+    return plan_env
+
+
+def _row(env, rid):
+    with env.SL() as s:
+        r = s.get(Report, rid)
+        return {c: getattr(r, c) for c in Report.__table__.columns.keys() if c != "updated_at"}
+
+
+def _edit(env, rid, bot=None, **changes):
+    """يفتح التقرير كما تفتحه البطاقة، يغيّر ما طُلب، ويحفظ."""
+    from miniapp.edit import load
+    from miniapp.submit import submit
+    card = load(UID, rid)
+    values = {**card["values"], **changes.pop("values", {})}
+    p = {**card, "values": values, "edit_id": str(rid), "gate": None, **changes}
+    return asyncio.run(submit(SimpleNamespace(bot=bot or EditBot(), user_data={}), UID, p))
+
+
+_FIRST = [
+    ("new_consult", {"complaint": "شكوى", "diagnosis": "تشخيص", "decision": "فقرة أولى\n\nفقرة ثانية",
+                     "tests": "تحليل", **_FU}),
+    ("periodic_followup", {"complaint": "شكوى", "diagnosis": "تشخيص", "decision": "قرار", **_FU}),
+    ("appointment_reschedule", {"cause": "doctor", "cause_details": "سافر", **_FU}),
+    ("appointment_booking", {"booking_reason": "فحوصات", "followup": {"date": "2027-01-05", "time": "10:15"}}),
+    ("oncology", {"types": ["radiation", "chemo"], "chemo_total": "6", "chemo_current": "2",
+                  "chemo_per_cycle": "3", "chemo_session_number": "2", "radiation_total": "30",
+                  "radiation_current": "10", "delivery": "admission", "delivery_days": "3",
+                  "complaint": "شكوى", **_FU}),
+    ("oncology", {"types": ["radiation"], "radiation_therapy_type": "IMRT", "radiation_total": "30",
+                  "radiation_current": "30", "radiation_therapy_final_notes": "ممتاز"}),
+]
+
+
+@pytest.mark.parametrize("action,values", _FIRST + [c[:2] for c in ALL_TYPES])
+def test_open_and_save_unchanged_report_changes_nothing(edit_env, action, values):
+    from miniapp.edit import load
+    from services.broadcast_service import format_report_message
+    rid = _submit(edit_env, action, values)
+    before = _row(edit_env, rid)
+    card = load(UID, rid)
+    assert card["action"] == action and card["lenient"] == []
+    for k, v in values.items():
+        want = {"time": "", **v} if isinstance(v, dict) else sorted(v) if isinstance(v, list) else v
+        got = card["values"][k]
+        assert (sorted(got) if isinstance(got, list) else got) == want, k
+    r = _edit(edit_env, rid)
+    assert r["ok"] and r["edited"] and r["republished"], r
+    assert _row(edit_env, rid) == before
+    with edit_env.SL() as s:
+        assert s.query(Report).count() == 1                      # عُدّل نفسه ولم يُنشأ آخر
+    text = format_report_message(edit_env.sent[-1]).replace("\\", "")
+    for v in values.values():
+        if isinstance(v, str) and not v.isascii() and "decision" not in v and v not in ("doctor",):
+            assert v.split("\n")[-1] in text, f"{v!r} غير ظاهر بعد إعادة النشر:\n{text}"
+
+
+def test_edit_changes_fields_type_and_replaces_group_message(edit_env):
+    rid = _submit(edit_env, "emergency", {"complaint": "شكوى", "diagnosis": "تشخيص", "decision": "قرار",
+                                          "status": "تم الترقيد", "admission_notes": "خطة",
+                                          "admission_type": "العناية المركزة", **_FU})
+    with edit_env.SL() as s:
+        s.get(Report, rid).group_message_id = 77
+        s.commit()
+    before, bot = _row(edit_env, rid), EditBot()
+    r = _edit(edit_env, rid, bot, doctor="Dr. Other", action="operation",
+              values={"operation_details": "تفاصيل", "operation_name_en": "Bypass"})
+    after = _row(edit_env, rid)
+    assert r["ok"] and bot.deleted == [77]
+    assert after["medical_action"] == "عملية" and after["doctor_name"] == "Dr. Other"
+    assert not after["admission_notes"] and not after["case_status"]     # بقايا النوع السابق أزيلت
+    for c in ("report_date", "created_at", "submitted_by_user_id", "translator_id", "has_paper_report"):
+        assert after[c] == before[c], c
+    assert edit_env.sent[-1]["is_edit"] and edit_env.sent[-1]["doctor_name"] == "Dr. Other"
+
+
+def test_edit_is_limited_to_the_owner(edit_env, monkeypatch):
+    from miniapp.edit import EditError, load
+    from miniapp.submit import submit
+    rid = _submit(edit_env, "periodic_followup", _FIRST[1][1])
+    with edit_env.SL() as s:
+        s.get(Report, rid).submitted_by_user_id = 999
+        s.commit()
+    with pytest.raises(EditError):
+        load(UID, rid)
+    with pytest.raises(FormError):
+        asyncio.run(submit(SimpleNamespace(bot=EditBot(), user_data={}), UID, _payload(edit_id=str(rid))))
+    with pytest.raises(EditError):
+        load(UID, 12345)
+
+
+def test_edit_keeps_travelled_patient_and_tolerates_old_empty_fields(edit_env):
+    rid = _submit(edit_env, "periodic_followup", _FIRST[1][1])
+    with edit_env.SL() as s:
+        r = s.get(Report, rid)
+        r.followup_date = r.followup_reason = None               # تقرير قديم بلا موعد
+        s.get(Patient, 1).archived_at = datetime.utcnow()        # والمريض سافر
+        s.commit()
+    from miniapp.edit import load
+    assert set(load(UID, rid)["lenient"]) == {"followup", "followup_reason"}
+    assert _edit(edit_env, rid, values={"complaint": "معدّلة"})["ok"]
+    assert _row(edit_env, rid)["complaint_text"] == "معدّلة"
+    with pytest.raises(FormError):
+        _edit(edit_env, rid, values={"decision": ""})            # ما كان معبّأً يبقى إلزامياً
+
+
+def test_edit_corrects_plan_only_for_latest_report(edit_env):
+    v = {"types": ["immuno"], "immuno_total": "6", "delivery": "outpatient", "complaint": "شكوى", **_FU}
+    first = _submit(edit_env, "oncology", {**v, "immuno_current": "1"})
+    last = _submit(edit_env, "oncology", {**v, "immuno_current": "3"})
+    assert _edit(edit_env, last, values={"immuno_current": "2"})["ok"]     # تصحيح آخر تقرير
+    assert _plan(edit_env, "immuno")["current_session"] == 2
+    assert "2 من 6" in _row(edit_env, last)["treatment_plan_summary"]
+    assert _edit(edit_env, first, values={"immuno_total": "9"})["ok"]      # تقرير قديم لا يمس الخطة
+    assert (_plan(edit_env, "immuno")["current_session"], _plan(edit_env, "immuno")["total_sessions"]) == (2, 6)
+    assert "1 من 9" in _row(edit_env, first)["treatment_plan_summary"]
+
+
+def test_reports_list_opens_card_for_testers_only(edit_env, monkeypatch):
+    import bot.handlers.user.user_reports_edit as ure
+    rid = _submit(edit_env, "periodic_followup", _FIRST[1][1])
+    other = _submit(edit_env, "periodic_followup", _FIRST[1][1])
+    with edit_env.SL() as s:
+        s.get(Report, other).medical_action = "معاملة الزراعة"
+        s.commit()
+
+    def buttons():
+        with edit_env.SL() as s:
+            _, kb = ure._build_reports_screen(s, UID, SimpleNamespace(user_data={}))
+        return {b.text.split("#")[1].split(" ")[0]: b for row in kb.inline_keyboard for b in row if "#" in b.text}
+    b = buttons()
+    assert b[str(rid)].web_app.url == f"https://example.test/?edit={rid}"
+    assert b[str(other)].callback_data == f"edit_report:{other}"            # نوع لا تدعمه البطاقة
+    monkeypatch.delenv("MINIAPP_URL")
+    assert buttons()[str(rid)].callback_data == f"edit_report:{rid}"        # الخادم الحالي بلا أي تغيير

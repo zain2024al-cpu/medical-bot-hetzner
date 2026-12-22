@@ -84,6 +84,19 @@ async def doctors(request):
     return web.json_response({"items": await md.doctors(h, d), "top": md.top_doctors(uid, h, d)})
 
 
+async def report(request):
+    """تقرير منشور بصيغة البطاقة — لصاحبه أو للأدمن فقط."""
+    from miniapp.edit import EditError, load
+    uid = _user(request)
+    raw = request.query.get("id", "")
+    try:
+        if not raw.isdecimal():
+            raise EditError("رقم تقرير غير صالح")
+        return web.json_response(load(uid, int(raw)))
+    except EditError as e:
+        return web.json_response({"error": str(e)}, status=404)
+
+
 async def plans(request):
     """خطط الأورام المحفوظة للمريض المختار."""
     _user(request)
@@ -203,6 +216,7 @@ def build_app(tg_application) -> web.Application:
     app.router.add_get("/api/departments_top", departments_top)
     app.router.add_get("/api/doctors", doctors)
     app.router.add_get("/api/plans", plans)
+    app.router.add_get("/api/report", report)
     app.router.add_post("/api/submit", submit)
     app.router.add_post("/api/upload", upload)
     return app

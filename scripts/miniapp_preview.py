@@ -61,8 +61,21 @@ async def plans(r):
     return web.json_response({"plans": public_plans(PLANS.get(int(r.query.get("patient") or 0), {}))})
 
 
+async def report(r):
+    return web.json_response({
+        "id": 7, "patient": {"id": 99, "name": "مريض مسافر"}, "hospital": "MIOT Hospital",
+        "department": "جراحة العظام", "doctor": "Dr. Kumar", "translator": "معتز", "action": "emergency",
+        "lenient": ["diagnosis"], "values": {
+            "complaint": "ألم", "decision": "قرار", "status": "تم الترقيد", "admission_notes": "خطة",
+            "admission_type": "الرقود", "room_number": "7",
+            "followup": {"date": "2027-01-05", "time": "10:15"}, "followup_reason": "مراجعة"}})
+
+
 async def submit(r):
     p = await r.json()
+    if p.get("edit_id"):
+        print("WOULD EDIT:", json.dumps(p, ensure_ascii=False))
+        return web.json_response({"ok": True, "report_id": 7, "edited": True, "republished": True})
     try:
         out = build_action_fields(p.get("action"), p.get("values"),
                                   PLANS.get((p.get("patient") or {}).get("id")))
@@ -92,6 +105,7 @@ app.router.add_get("/api/bootstrap", boot)
 app.router.add_get("/api/departments_top", dtop)
 app.router.add_get("/api/doctors", docs)
 app.router.add_get("/api/plans", plans)
+app.router.add_get("/api/report", report)
 app.router.add_post("/api/submit", submit)
 app.router.add_post("/api/upload", upload)
 

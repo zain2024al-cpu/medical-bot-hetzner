@@ -282,6 +282,19 @@ def _resolve_target_group_id(patient_type):
     return None
 
 
+def _first_segment(text) -> str:
+    """النص حتى بداية المقطع المعروف التالي — لا حتى أول سطر فارغ، فالقرار
+    المكتوب بعدة فقرات كان يُقطع عند إعادة النشر."""
+    parts = (text or '').split('\n\n')
+    kept = parts[:1]
+    for part in parts[1:]:
+        if part.strip().startswith(_DECISION_SEGMENT_PREFIXES + (
+                'اسم العملية بالإنجليزي:', 'نسبة نجاح العملية:', 'نسبة الاستفادة من العملية:')):
+            break
+        kept.append(part)
+    return '\n\n'.join(kept).strip()
+
+
 def _replace_decision_segment(existing_decision, new_decision):
     """يستبدل مقطع «قرار الطبيب:» داخل doctor_decision المركّب مع الحفاظ
     الكامل على بقية المقاطع (التشخيص/الفحوصات/وضع الحالة/ملاحظات الرقود...).
@@ -534,13 +547,19 @@ def _build_reports_screen(s, user_id, context):
                 f"{scope} — {total} تقرير  ·  صفحة {page + 1} من {pages}\n\n"
                 "اختر التقرير الذي تريد تعديله:")
 
+    try:                                   # 📝 مختبِرو البطاقة: التقرير يفتح فيها مباشرة
+        from miniapp.handlers import edit_button
+    except ImportError:
+        edit_button = None
+
     keyboard = []
     for r in rows:
         patient = s.query(Patient).filter_by(id=r.patient_id).first()
         pname = patient.full_name if patient else (r.patient_name or "غير معروف")
         dstr = r.report_date.strftime("%Y-%m-%d %H:%M") if r.report_date else "بلا تاريخ"
-        keyboard.append([InlineKeyboardButton(
-            f"#{r.id} | {pname} | {dstr}", callback_data=f"edit_report:{r.id}")])
+        title = f"#{r.id} | {pname} | {dstr}"
+        keyboard.append([(edit_button(r, user_id, title) if edit_button else None)
+                         or InlineKeyboardButton(title, callback_data=f"edit_report:{r.id}")])
 
     nav = []
     if page > 0:
@@ -1294,7 +1313,7 @@ async def handle_republish(update: Update, context: ContextTypes.DEFAULT_TYPE):
             action = report.medical_action or ''
             if action in ['استشارة جديدة', 'متابعة', 'متابعة في الرقود', 'مراجعة / عودة دورية', 'طوارئ', 'استشارة أخيرة']:
                 if 'قرار الطبيب:' in dd:
-                    extracted_decision_for_broadcast = dd.split('قرار الطبيب:', 1)[1].split('\n\n')[0].strip()
+                    extracted_decision_for_broadcast = _first_segment(dd.split('قرار الطبيب:', 1)[1])
                 # ✅ نص حرّ بلا علامة «قرار الطبيب:» (تقارير تضرّرت سابقاً
                 # بالكتابة فوق العمود المركّب): نعرضه كما هو بدل إسقاطه.
                 # الشرط السابق كان يتحقق من عدم احتواء النص على كلمة
@@ -1304,7 +1323,7 @@ async def handle_republish(update: Update, context: ContextTypes.DEFAULT_TYPE):
                     extracted_decision_for_broadcast = dd.strip()
             elif action == 'استشارة مع قرار عملية':
                 if 'قرار الطبيب:' in dd:
-                    extracted_decision_for_broadcast = dd.split('قرار الطبيب:', 1)[1].split('\n\n')[0].strip()
+                    extracted_decision_for_broadcast = _first_segment(dd.split('قرار الطبيب:', 1)[1])
 
             # ✅ بناء broadcast_data مع جميع الحقول المطلوبة
             broadcast_data = {

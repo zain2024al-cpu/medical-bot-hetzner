@@ -52,6 +52,17 @@ def is_tester(tg_id: int) -> bool:
     return str(tg_id) in {x.strip() for x in raw.split(",")}
 
 
+def edit_button(report, tg_id: int, title: str) -> InlineKeyboardButton | None:
+    """زر يفتح التقرير في البطاقة، أو None ⇒ شاشة التعديل المعتادة."""
+    if not is_tester(tg_id):
+        return None
+    from miniapp.edit import card_values
+    if not card_values(report):
+        return None
+    return InlineKeyboardButton("📝 " + title,
+                                web_app=WebAppInfo(url=f"{miniapp_url()}/?edit={report.id}"))
+
+
 def _kb(count: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(f"✅ تم — نشر التقرير ({count} ملف)" if count else "✅ تم — نشر بلا ملفات",
