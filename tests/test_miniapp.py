@@ -366,3 +366,16 @@ def test_typed_doctor_is_suggested_next_time(env):
 def test_unique_names_skips_placeholders():
     from miniapp.data import _unique
     assert _unique(["Dr. A", " dr.  a ", None, "لم يتم التحديد", "Dr. B"]) == ["Dr. A", "Dr. B"]
+
+
+def test_card_page_is_not_gitignored():
+    """`static/` في .gitignore كانت تستثني صفحة البطاقة ⇒ لن تصل للخادم عند النشر."""
+    import pathlib
+    import shutil
+    import subprocess
+    root = pathlib.Path(__file__).resolve().parents[1]
+    if not shutil.which("git") or not (root / ".git").exists():
+        pytest.skip("no git checkout")
+    r = subprocess.run(["git", "ls-files", "miniapp/static/index.html"],
+                       cwd=root, capture_output=True, text=True)
+    assert r.stdout.strip() == "miniapp/static/index.html"
