@@ -41,8 +41,6 @@ textarea{min-height:64px;resize:vertical}
   border:1px solid var(--line);border-radius:10px;max-height:300px;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.12);display:none}
 .dd.open{display:block}
 .dd .h{font-size:14px;font-weight:600;color:var(--hint);padding:7px 12px;background:var(--sec)}
-.dd.tall{max-height:min(62vh,460px)}
-.dd.tall .h{position:sticky;top:0;color:var(--text)}
 .dd .o{padding:12px;border-top:1px solid var(--line);cursor:pointer}
 .dd .o:first-child{border-top:0}
 .dd .o.act,.dd .o:active{background:color-mix(in srgb,var(--btn) 12%,transparent)}
@@ -154,7 +152,6 @@ async function api(path, opts){
 // ── مكوّن الاختيار مع الاقتراح والأكثر استخداماً ──────────────────────────────
 // items: [{value,label,hint,search}], top: [value...]
 // السهم يفتح القائمة أو يخفيها، والكتابة تعرض الاقتراحات المطابقة فقط.
-// item.group: القائمة تُعرض كاملة تحت عناوين المجموعات (نوع الإجراء).
 // opt.free: النص المكتوب هو القيمة مباشرةً (الطبيب) والاقتراحات للمساعدة.
 function Combo(host, opt){
   const self = {value:null, label:"", items:[], extra:[], top:[]};
@@ -165,7 +162,7 @@ function Combo(host, opt){
   const arrow = el("button","arrow"); arrow.type="button"; arrow.setAttribute("aria-label","عرض القائمة"); arrow.setAttribute("aria-expanded","false");
   arrow.innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l5 5 5-5"/></svg>';
   const name = opt.label.replace(/^\S+\s/,"");
-  const dd = el("div","dd"+(opt.tall?" tall":"")); const emsg = el("div","emsg");
+  const dd = el("div","dd"); const emsg = el("div","emsg");
   const setErr=(t)=>{ emsg.textContent=t||opt.error||((opt.free?"اكتب ":"اختر ")+name); }; setErr();
   box.append(input,clear,arrow,dd); host.append(lab,box,emsg);
   let active=-1, shown=[], mode=null;
@@ -174,7 +171,6 @@ function Combo(host, opt){
   function close(){ mode=null; box.classList.remove("open"); dd.classList.remove("open"); arrow.setAttribute("aria-expanded","false"); }
   function add(it,q){ const o=el("div","o"); shown.push(it);
     if(q) hl(o,it.label,q); else o.append(document.createTextNode(it.label));
-    if(q&&it.group) o.append(el("small",null,it.group));
     if(it.hint) o.append(el("small",null,it.hint)); o.addEventListener("click",()=>pick(it)); dd.append(o); }
   function reset(){ dd.innerHTML=""; shown=[]; active=-1; }
   function suggest(){
@@ -188,11 +184,9 @@ function Combo(host, opt){
   function list(){
     reset();
     const tops=self.top.map(v=>self.items.find(it=>it.value===v)).filter(Boolean);
-    const grouped=self.items.some(it=>it.group);
-    const rest=grouped?[]:self.items.filter(it=>!self.top.includes(it.value));
+    const rest=self.items.filter(it=>!self.top.includes(it.value));
     if(tops.length){ dd.append(el("div","h",opt.topTitle||"الأكثر معك")); tops.forEach(it=>add(it)); }
     if(rest.length){ if(tops.length) dd.append(el("div","h",opt.allTitle||"الكل")); rest.forEach(it=>add(it)); }
-    if(grouped){ let g=null; self.items.forEach(it=>{ if(it.group!==g){ g=it.group; dd.append(el("div","h",g)); } add(it); }); }
     if(!shown.length) dd.append(el("div","empty",opt.emptyText||"لا توجد خيارات"));
     open("list");
   }
@@ -223,7 +217,7 @@ function Combo(host, opt){
   input.addEventListener("keydown",e=>{ const os=dd.querySelectorAll(".o"); if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); if(!mode){ list(); return; } active=Math.max(0,Math.min(os.length-1,active+(e.key==="ArrowDown"?1:-1))); os.forEach((o,i)=>o.classList.toggle("act",i===active)); os[active]&&os[active].scrollIntoView({block:"nearest"}); }
     else if(e.key==="Escape") close();
     else if(e.key==="Enter"){ e.preventDefault(); if(active>=0&&shown[active]) pick(shown[active]); else if(!opt.free&&shown.length===1) pick(shown[0]); else input.blur(), leave(); } });
-  arrow.addEventListener("click",()=>{ if(mode==="list") close(); else { input.blur(); list(); dd.scrollTop=0; if(opt.tall) host.scrollIntoView({behavior:"smooth",block:"start"}); } });
+  arrow.addEventListener("click",()=>{ if(mode==="list") close(); else { input.blur(); list(); dd.scrollTop=0; } });
   clear.addEventListener("click",()=>{ self.set(null); setErr(); host.classList.remove("err"); close(); opt.onChange && opt.onChange(null); input.focus(); saveDraft(); });
   // لمس أي مكان خارج الحقل أو الانتقال لحقل آخر يغلق القائمة
   let inside=false;
@@ -254,8 +248,7 @@ function MultiChips(host, options, onPick){
 function digits(t){ return (t||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/\D/g,""); }
 
 // نوع الإجراء كأزرار تصنيفات: الضغط على التصنيف يُظهر أنواعه تحته أو يخفيها.
-// نفس واجهة Combo (set/setItems/value/label/input/commit) فيمكن التبديل بينهما بـ ACTION_UI.
-const ACTION_UI = "buttons";      // "buttons" أو "list"
+// نفس واجهة Combo (set/setItems/value/label/input/commit) فتعامله بقية الصفحة كأي حقل اختيار.
 function CategoryButtons(host, opt){
   const TOP="⭐ الأكثر معك";
   const self={value:null,label:"",host,input:{value:"",disabled:false},commit(){}}; let items=[], top=[], openCat=null;
@@ -566,9 +559,9 @@ async function boot(){
   C.translator=Combo($("f-translator"),{label:"👤 المترجم",required:false,topTitle:"أنت"});
   C.translator.setItems(B.translators.map(n=>({value:n,label:n})), B.me?[B.me]:[]);
   if(B.me) C.translator.set(B.me);
-  C.action=(ACTION_UI==="buttons"?CategoryButtons:Combo)($("f-action"),{label:"📋 نوع الإجراء",required:true,tall:true,placeholder:"اكتب أو افتح القائمة…",
+  C.action=CategoryButtons($("f-action"),{label:"📋 نوع الإجراء",
     onChange:(it)=>{ renderAction(it?it.value:null); loadPlans(); }});
-  C.action.setItems(B.schema.actions.map(a=>({value:a.key,label:a.label,group:a.group,search:a.label+" "+(a.search||"")})), B.top_actions);
+  C.action.setItems(B.schema.actions.map(a=>({value:a.key,label:a.label,group:a.group})), B.top_actions);
   gateChips=Chips($("gateChips"),B.schema.gate,(v)=>onGate(v));
   countChips=Chips($("countChips"),[1,2,3,4,5].map(n=>({value:String(n),label:String(n)})),null); countChips.set("1");
   $("gateReason").addEventListener("input",()=>{ $("f-gate-reason").classList.remove("err"); saveDraft(); });

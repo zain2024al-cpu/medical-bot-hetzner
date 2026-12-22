@@ -204,7 +204,6 @@ ACTIONS: dict[str, dict] = {
     "oncology": {
         "label": "جلسات الأورام", "group": SESSIONS, "flow": "treatment_combined",
         "medical_action": "", "gate": True,
-        "search": "كيماوي مناعي موجه اشعاعي علاج",
         "fields": _oncology_fields(),
     },
     "dialysis": {
@@ -243,7 +242,7 @@ ACTIONS: dict[str, dict] = {
     },
     "endoscopy": {
         "label": "المناظير", "group": OTHER, "flow": "endoscopy",
-        "medical_action": "المناظير", "gate": True, "search": "منظار",
+        "medical_action": "المناظير", "gate": True,
         "fields": [
             _f("complaint_text", "💬 شكوى المريض"),
             _f("endoscopy_type", "🔬 نوع المنظار", "choice", options=_opts(ENDOSCOPY_TYPES)),
@@ -257,7 +256,7 @@ ACTIONS: dict[str, dict] = {
     },
     "rehab": {
         "label": "علاج طبيعي وإعادة تأهيل", "group": OTHER, "flow": "rehab_physical",
-        "medical_action": "علاج طبيعي", "gate": True, "search": "اجهزه تعويضيه",
+        "medical_action": "علاج طبيعي", "gate": True,
         "fields": [
             _f("rehab_type", "🏃 النوع", "choice", options=_opts([
                 ("physical_therapy", "🏃 علاج طبيعي"), ("device", "🦾 أجهزة تعويضية")])),
