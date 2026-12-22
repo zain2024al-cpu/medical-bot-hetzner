@@ -58,11 +58,11 @@ def test_companions_listed(SL):
 
 def test_apply_exit_updates_all_systems(SL):
     pid, arr_id = _seed(SL)
-    r = ex.apply_exit(pid, "traveled", "2026-12-10", ["أم سعيد"], "رحلة 123", 7, "أدمن")
+    r = ex.apply_exit(pid, "deceased", "2026-12-10", ["أم سعيد"], "رحلة 123", 7, "أدمن")
     assert r["residency_frozen"] == 2          # المريض + المرافقة المغادرة فقط
     with SL() as s:
         p = s.get(Patient, pid)
-        assert p.archived_at and p.exit_type == "traveled" and p.exit_date == "2026-12-10"
+        assert p.archived_at and p.exit_type == "deceased" and p.exit_date == "2026-12-10"
         assert json.loads(p.exit_companions) == ["أم سعيد"]
         comps = {c.full_name: c.archived_at for c in s.query(Patient).filter_by(companion_of_id=pid)}
         assert comps["أم سعيد"] is not None and comps["أخو سعيد"] is None
@@ -76,6 +76,40 @@ def test_apply_exit_updates_all_systems(SL):
     # توثيق الخدمات ⇒ يخرج من قائمة الانتظار
     assert ex.mark_documented_by_arrival_ids([arr_id]) == 1
     assert ex.pending_documentation() == []
+
+
+def _frozen(SL):
+    with SL() as s:
+        return {r.name for r in s.query(ResidencyPerson) if r.frozen_at}
+
+
+def test_traveler_stays_visible_and_leaves_residency_only_when_documented(SL):
+    from services.patients_service import get_archived_patients_count, get_patients_paginated_by_archive as lst
+    pid, arr_id = _seed(SL)
+    assert ex.apply_exit(pid, "traveled", "2026-12-10", ["أم سعيد"])["residency_frozen"] == 0
+    with SL() as s:
+        assert all(p.archived_at is None for p in s.query(Patient))   # لا يختفي أحد
+    assert _frozen(SL) == set()                                       # ولا من الإقامات بعد
+    assert [i["id"] for i in ex.pending_documentation()] == [pid]
+    assert [p["id"] for p in lst(archived=True)[0]] == [pid] and get_archived_patients_count() == 1
+    assert pid not in [p["id"] for p in lst()[0]]                     # لا يُسجَّل سفره مرتين
+
+    ex.mark_documented(pid, 7)                                        # الخدمات وثّقت
+    ex.mark_documented_by_arrival_ids([arr_id], 7)
+    assert _frozen(SL) == {"سعيد علي", "أم سعيد"}                     # «أخو سعيد» باقٍ
+    assert ex.pending_documentation() == []
+    with SL() as s:
+        assert all(p.archived_at is None for p in s.query(Patient))   # ما زال ظاهراً للجميع
+    ex.revert_exit(pid)
+    assert _frozen(SL) == set() and get_archived_patients_count() == 0
+
+
+def test_departure_started_by_services_leaves_residency(SL):
+    _, arr_id = _seed(SL)
+    with SL() as s:
+        s.add_all([ArrivalCompanion(patient_id=arr_id, name=n) for n in ("أم سعيد", "أخو سعيد")]); s.commit()
+    assert ex.mark_documented_by_arrival_ids([arr_id]) == 0
+    assert _frozen(SL) == {"سعيد علي", "أم سعيد", "أخو سعيد"}
 
 
 def test_revert_restores_everything(SL):

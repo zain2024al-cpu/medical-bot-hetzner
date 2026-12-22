@@ -168,7 +168,7 @@ def _screen(s: dict):
         rows.append([InlineKeyboardButton("➡️ متابعة", callback_data=f"{PEX}:next")])
         rows.append(_nav_row(s))
         return (f"👥 **المرافقون**\n\n{head}{q}\n"
-                "✅ = غادر (يُخفى ويُجمَّد ملف إقامته)\n⬜ = باقٍ (يبقى نشطاً)", _kb(rows))
+                "✅ = غادر (يُجمَّد ملف إقامته)\n⬜ = باقٍ (تبقى إقامته نشطة)", _kb(rows))
 
     if step == "note":
         return (f"📝 **ملاحظة (اختيارية)**\n\n{head}اكتب ملاحظة أو اضغط تخطي:", _kb([
@@ -187,10 +187,14 @@ def _screen(s: dict):
         lines += [f"{FLIGHT_LABELS[k]}: {_esc(s['flight'].get(k) or '—')}" for k, *_ in FLIGHT_FIELDS]
     if s.get("note"):
         lines.append(f"📝 **ملاحظة:** {_esc(s['note'])}")
-    lines += ["", "**عند التأكيد:**", "• يختفون من قوائم المترجمين",
-              "• تُجمَّد ملفات الإقامة (ومرافقيهم المغادرين)",
+    lines += ["", "**عند التأكيد:**",
               "• يظهرون في بوت الخدمات ⏳ بانتظار توثيق المغادرة"]
-    if _traveled(s):
+    if not _traveled(s):
+        lines += ["• يختفي من قوائم المترجمين",
+                  "• يُجمَّد ملف إقامته (ومرافقيه المغادرين)"]
+    else:
+        lines += ["• يبقون ظاهرين في كل القوائم",
+                  "• يختفون من الإقامات فقط بعد توثيق الخدمات للمغادرة"]
         lines.append("• تُنشر «✈️ خطة السفر» في قروب المغادرين")
     return "\n".join(lines), _kb([
         [InlineKeyboardButton("✅ تأكيد", callback_data=f"{PEX}:go")],
@@ -354,7 +358,7 @@ def _patient_name(pid: int):
     from db.models import Patient
     with SessionLocal() as s_:
         p = s_.query(Patient).filter_by(id=pid).first()
-        return ((p.full_name or "").strip() if p else ""), bool(p and p.archived_at)
+        return ((p.full_name or "").strip() if p else ""), bool(p and (p.archived_at or p.exit_type))
 
 
 @require_admin
@@ -398,8 +402,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         name, _ = _patient_name(pid)
         await query.edit_message_text(
             f"↩️ **إرجاع المريض**\n\n👤 {_esc(name or '؟')}\n\n"
-            "سيعود نشطاً في قوائم المترجمين، ويُلغى تجميد ملف إقامته "
-            "(ومرافقيه الذين غادروا معه). هل أنت متأكد؟",
+            "سيُلغى تسجيل خروجه، ويعود نشطاً في القوائم وفي الإقامات "
+            "(ومرافقوه الذين غادروا معه). هل أنت متأكد؟",
             reply_markup=_kb([
                 [InlineKeyboardButton("✅ نعم، عاد", callback_data=f"parch:undo:{pid}:{page}")],
                 [InlineKeyboardButton("🔙 رجوع", callback_data=f"parch:list:{page}")],
@@ -515,11 +519,13 @@ async def _execute(query, s: dict, update, context):
             context.user_data.pop(_UNPUBLISHED_KEY, None)
             published = "\n📢 نُشرت «خطة السفر» في قروب المغادرين."
     t = s["exit_type"]
+    residency = ("🪪 يبقى في الإقامات حتى توثّق الخدمات المغادرة" if _traveled(s)
+                 else f"🪪 جُمِّد في الإقامة: {frozen}")
     fail_txt = f"\n⚠️ تعذّر: {_esc('، '.join(failed))}" if failed else ""
     await query.edit_message_text(
         f"✅ **تم التسجيل**\n\n{EXIT_ICON[t]} {EXIT_LABEL[t]}: {_esc('، '.join(done))}\n"
         f"📅 {_fmt_date(s['exit_date'])}\n"
-        f"🪪 جُمِّد في الإقامة: {frozen}\n"
+        f"{residency}\n"
         f"⏳ ظهروا في بوت الخدمات بانتظار توثيق المغادرة.{published}{fail_txt}",
         reply_markup=_kb(retry + [
             [InlineKeyboardButton("🚪 تسجيل آخر", callback_data=f"parch:pick:{s.get('page', 0)}")],

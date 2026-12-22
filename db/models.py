@@ -116,7 +116,7 @@ class Patient(Base):
     # المستقل يُبقي النوع الأصلي سليماً تماماً ويُضاف إليه الظهور في
     # "🔧 الخدمات العامة" فقط (انظر `_type_visible` في patient_selector).
     gs_onboarded_at = Column(DateTime, nullable=True, index=True)
-    # 🚪 خروج المريض (سفر/وفاة) — 2026-12-12. archived_at يبقى علَم «غير نشط»؛
+    # 🚪 خروج المريض (سفر/وفاة) — 2026-12-12. archived_at يبقى علَم «مخفي» (الوفاة فقط)؛
     # هذه تفاصيله: النوع والتاريخ والمرافقون المغادرون معه ومن سجّله، و
     # exit_documented_at = متى وثّق بوت الخدمات المغادرة (NULL = بانتظار التوثيق).
     exit_type = Column(String(20), nullable=True, index=True)   # traveled | deceased
