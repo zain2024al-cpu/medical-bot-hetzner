@@ -41,6 +41,8 @@ textarea{min-height:64px;resize:vertical}
   border:1px solid var(--line);border-radius:10px;max-height:300px;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.12);display:none}
 .dd.open{display:block}
 .dd .h{font-size:14px;font-weight:600;color:var(--hint);padding:7px 12px;background:var(--sec)}
+.dd.tall{max-height:min(62vh,460px)}
+.dd.tall .h{position:sticky;top:0;color:var(--text)}
 .dd .o{padding:12px;border-top:1px solid var(--line);cursor:pointer}
 .dd .o:first-child{border-top:0}
 .dd .o.act,.dd .o:active{background:color-mix(in srgb,var(--btn) 12%,transparent)}
@@ -50,6 +52,9 @@ textarea{min-height:64px;resize:vertical}
 .chips{display:flex;flex-wrap:wrap;gap:6px;border:1px solid transparent;border-radius:10px}
 .chip{border:1px solid var(--line);background:var(--bg);color:var(--text);border-radius:18px;padding:8px 14px;font:inherit;font-size:16px}
 .chip.on{background:var(--btn);border-color:var(--btn);color:var(--btn-text)}
+.sect{font-size:17px;font-weight:700;margin:6px 0 10px;padding-top:14px;border-top:1px solid var(--line)}
+.sect .note{font-weight:400}
+.sugg{margin-top:8px;border:1px solid var(--btn);background:none;color:var(--btn);border-radius:18px;padding:7px 14px;font:inherit;font-size:15px}
 .row2{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
 .sub{margin-top:8px}
 #draftAsk p{margin:0 0 14px;font-size:16px}
@@ -96,8 +101,7 @@ textarea{min-height:64px;resize:vertical}
       <div class="f combo" id="f-doctor"></div>
     </div>
     <div class="card">
-      <h2>نوع الإجراء</h2>
-      <div class="f" id="f-action"><div class="chips" id="actionChips"></div><div class="emsg">اختر نوع الإجراء</div></div>
+      <div class="f combo" id="f-action"></div>
     </div>
     <div class="card hidden" id="actionCard"><h2 id="actionTitle"></h2><div id="actionFields"></div></div>
     <div class="card hidden" id="gateCard">
@@ -145,6 +149,7 @@ async function api(path, opts){
 // ── مكوّن الاختيار مع الاقتراح والأكثر استخداماً ──────────────────────────────
 // items: [{value,label,hint,search}], top: [value...]
 // السهم يفتح القائمة أو يخفيها، والكتابة تعرض الاقتراحات المطابقة فقط.
+// item.group: القائمة تُعرض كاملة تحت عناوين المجموعات (نوع الإجراء).
 // opt.free: النص المكتوب هو القيمة مباشرةً (الطبيب) والاقتراحات للمساعدة.
 function Combo(host, opt){
   const self = {value:null, label:"", items:[], extra:[], top:[]};
@@ -155,7 +160,7 @@ function Combo(host, opt){
   const arrow = el("button","arrow"); arrow.type="button"; arrow.setAttribute("aria-label","عرض القائمة"); arrow.setAttribute("aria-expanded","false");
   arrow.innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l5 5 5-5"/></svg>';
   const name = opt.label.replace(/^\S+\s/,"");
-  const dd = el("div","dd"); const emsg = el("div","emsg");
+  const dd = el("div","dd"+(opt.tall?" tall":"")); const emsg = el("div","emsg");
   const setErr=(t)=>{ emsg.textContent=t||opt.error||((opt.free?"اكتب ":"اختر ")+name); }; setErr();
   box.append(input,clear,arrow,dd); host.append(lab,box,emsg);
   let active=-1, shown=[], mode=null;
@@ -164,6 +169,7 @@ function Combo(host, opt){
   function close(){ mode=null; box.classList.remove("open"); dd.classList.remove("open"); arrow.setAttribute("aria-expanded","false"); }
   function add(it,q){ const o=el("div","o"); shown.push(it);
     if(q) hl(o,it.label,q); else o.append(document.createTextNode(it.label));
+    if(q&&it.group) o.append(el("small",null,it.group));
     if(it.hint) o.append(el("small",null,it.hint)); o.addEventListener("click",()=>pick(it)); dd.append(o); }
   function reset(){ dd.innerHTML=""; shown=[]; active=-1; }
   function suggest(){
@@ -177,9 +183,11 @@ function Combo(host, opt){
   function list(){
     reset();
     const tops=self.top.map(v=>self.items.find(it=>it.value===v)).filter(Boolean);
-    const rest=self.items.filter(it=>!self.top.includes(it.value));
+    const grouped=self.items.some(it=>it.group);
+    const rest=grouped?[]:self.items.filter(it=>!self.top.includes(it.value));
     if(tops.length){ dd.append(el("div","h",opt.topTitle||"الأكثر معك")); tops.forEach(it=>add(it)); }
     if(rest.length){ if(tops.length) dd.append(el("div","h",opt.allTitle||"الكل")); rest.forEach(it=>add(it)); }
+    if(grouped){ let g=null; self.items.forEach(it=>{ if(it.group!==g){ g=it.group; dd.append(el("div","h",g)); } add(it); }); }
     if(!shown.length) dd.append(el("div","empty",opt.emptyText||"لا توجد خيارات"));
     open("list");
   }
@@ -210,7 +218,7 @@ function Combo(host, opt){
   input.addEventListener("keydown",e=>{ const os=dd.querySelectorAll(".o"); if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); if(!mode){ list(); return; } active=Math.max(0,Math.min(os.length-1,active+(e.key==="ArrowDown"?1:-1))); os.forEach((o,i)=>o.classList.toggle("act",i===active)); os[active]&&os[active].scrollIntoView({block:"nearest"}); }
     else if(e.key==="Escape") close();
     else if(e.key==="Enter"){ e.preventDefault(); if(active>=0&&shown[active]) pick(shown[active]); else if(!opt.free&&shown.length===1) pick(shown[0]); else input.blur(), leave(); } });
-  arrow.addEventListener("click",()=>{ if(mode==="list") close(); else { input.blur(); list(); dd.scrollTop=0; } });
+  arrow.addEventListener("click",()=>{ if(mode==="list") close(); else { input.blur(); list(); dd.scrollTop=0; if(opt.tall) host.scrollIntoView({behavior:"smooth",block:"start"}); } });
   clear.addEventListener("click",()=>{ self.set(null); setErr(); host.classList.remove("err"); close(); opt.onChange && opt.onChange(null); input.focus(); saveDraft(); });
   // لمس أي مكان خارج الحقل أو الانتقال لحقل آخر يغلق القائمة
   let inside=false;
@@ -228,8 +236,20 @@ function Chips(host, options, onPick, multi){
   return self;
 }
 
+// اختيار أكثر من زر — القيمة مصفوفة، أو null إن لم يُختر شيء
+function MultiChips(host, options, onPick){
+  const self={value:null}; host.innerHTML="";
+  options.forEach(o=>{ const b=el("button","chip",o.label); b.type="button"; b.dataset.v=o.value;
+    b.addEventListener("click",()=>{ const cur=self.value||[]; self.set(cur.includes(o.value)?cur.filter(v=>v!==o.value):cur.concat(o.value)); onPick&&onPick(); saveDraft(); }); host.append(b); });
+  self.set=(v)=>{ const on=options.map(o=>o.value).filter(x=>(v||[]).includes(x)); self.value=on.length?on:null;
+    host.querySelectorAll(".chip").forEach(b=>{ const y=on.includes(b.dataset.v); b.classList.toggle("on",y); b.setAttribute("aria-pressed",y); }); const f=host.closest(".f"); f&&f.classList.remove("err"); };
+  return self;
+}
+// أرقام فقط، مع قبول الأرقام العربية من لوحة المفاتيح
+function digits(t){ return (t||"").replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/[۰-۹]/g,c=>"۰۱۲۳۴۵۶۷۸۹".indexOf(c)).replace(/\D/g,""); }
+
 // ── الحالة ───────────────────────────────────────────────────────────────────
-let B=null, deptItems=[], C={}, actionChips, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false, sending=false, published=false;
+let B=null, deptItems=[], C={}, plans={}, gateChips, countChips, actionKey=null, actionInputs={}, restoring=false, sending=false, published=false;
 let subChips=null, subWrap=null, nonce=String(Date.now())+Math.random().toString(36).slice(2);
 
 function deptSearchItems(){
@@ -271,32 +291,95 @@ async function loadDoctors(){
 }
 
 function renderAction(key){
-  actionKey=key; actionInputs={};
+  actionKey=key; actionInputs={}; plans={};
   const a=B.schema.actions.find(x=>x.key===key); const box=$("actionFields"); box.innerHTML="";
   $("actionCard").classList.toggle("hidden",!a); $("gateCard").classList.toggle("hidden",!(a&&a.gate));
   if(!a) return; $("actionTitle").textContent=a.label;
   a.fields.forEach(f=>{
-    const w=el("div","f"); w.dataset.key=f.key; if(f.show_if) w.dataset.showIf=f.show_if;
-    const l=el("label","l",f.label+" "); if(f.required) l.append(el("span","req","*")); w.append(l);
-    let get;
+    const w=el("div",f.type==="head"?"sect":"f"); w.dataset.key=f.key; w._f=f; actionInputs[f.key]=w; box.append(w);
+    if(f.type==="head"){ w.append(el("div",null,f.label), el("div","note")); w._get=()=>null; w._set=()=>{}; return; }
+    const l=el("label","l",f.label+" "); w._req=el("span","req","*"); l.append(w._req); w.append(l);
+    const changed=()=>{ w.classList.remove("err"); refreshFields(); saveDraft(); };
     if(f.type==="textarea"||f.type==="text"){
       const i=el(f.type==="textarea"?"textarea":"input"); i.maxLength=3000; i.addEventListener("input",()=>{w.classList.remove("err");saveDraft();}); w.append(i);
-      get=()=>i.value.trim(); w._set=(v)=>{i.value=v||"";};
+      w._get=()=>i.value.trim(); w._set=(v)=>{i.value=v||"";};
+    } else if(f.type==="number"){
+      const i=el("input"); i.inputMode="numeric"; i.autocomplete="off"; i.maxLength=5;
+      i.addEventListener("input",()=>{ const d=digits(i.value); if(d!==i.value) i.value=d; changed(); });
+      w._sugg=el("button","sugg hidden"); w._sugg.type="button"; w.append(i,w._sugg);
+      w._get=()=>i.value; w._set=(v)=>{i.value=v==null?"":String(v);};
     } else if(f.type==="choice"){
-      const ch=el("div","chips"); w.append(ch); const c=Chips(ch,f.options,null); get=()=>c.value; w._set=(v)=>c.set(v);
+      const ch=el("div","chips"); w.append(ch); const c=Chips(ch,f.options,changed); w._get=()=>c.value; w._set=(v)=>c.set(v);
+    } else if(f.type==="multi"){
+      const ch=el("div","chips"); w.append(ch); const c=MultiChips(ch,f.options,()=>{ if(f.plan_if==="complete") onNewPlan(f.plan); changed(); });
+      w._get=()=>c.value; w._set=(v)=>c.set(v);
+    } else if(f.type==="date"){
+      const d=el("input"); d.type="date"; d.addEventListener("change",changed); w.append(d);
+      w._get=()=>d.value?{date:d.value}:null; w._set=(v)=>{ d.value=(v&&v.date)||""; };
     } else if(f.type==="datetime"){
       const r=el("div","row2"); const d=el("input"); d.type="date"; const t=el("select");
       t.append(new Option("بدون وقت",""));
       for(let h=7;h<=22;h++){ for(const m of ["00","30"]){ const v=String(h).padStart(2,"0")+":"+m; const h12=((h+11)%12)+1; t.append(new Option(h12+":"+m+(h<12?" ص":" م"),v)); } }
-      r.append(d,t); w.append(r);
-      const ch=()=>{ w.classList.remove("err"); refreshShowIf(); saveDraft(); }; d.addEventListener("change",ch); t.addEventListener("change",ch);
-      get=()=>d.value?{date:d.value,time:t.value}:null; w._set=(v)=>{ d.value=(v&&v.date)||""; t.value=(v&&v.time)||""; };
+      r.append(d,t); w.append(r); d.addEventListener("change",changed); t.addEventListener("change",changed);
+      w._get=()=>d.value?{date:d.value,time:t.value}:null; w._set=(v)=>{ d.value=(v&&v.date)||""; t.value=(v&&v.time)||""; };
     }
-    w.append(el("div","emsg","هذا الحقل مطلوب")); w._get=get; w._f=f; actionInputs[f.key]=w; box.append(w);
+    w.append(el("div","emsg","هذا الحقل مطلوب"));
   });
-  refreshShowIf();
+  refreshFields();
 }
-function refreshShowIf(){ Object.values(actionInputs).forEach(w=>{ const dep=w.dataset.showIf; if(dep){ const v=actionInputs[dep]&&actionInputs[dep]._get(); w.classList.toggle("hidden",!v); } }); }
+
+// ── إظهار الحقول وإخفاؤها — نفس قواعد miniapp/forms.py ────────────────────────
+const num=(v)=>v?parseInt(v,10):0;
+function planOf(k,got){ return (got[k+"_new"]||[]).length ? null : plans[k]; }
+function flag(name,got){
+  if(name==="chemo_multi") return !got.chemo_per_cycle || num(got.chemo_per_cycle)>1;
+  if(name==="rad_done"){ const c=num(got.radiation_current), t=num(got.radiation_total); return (got.types||[]).join()==="radiation" && c>0 && t>0 && c>=t; }
+  return false;
+}
+function visible(f,got){
+  if(f.show_if){ const v=got[f.show_if.key]; const have=Array.isArray(v)?v:v?[v]:[];
+    if(f.show_if.only && have.join()!==f.show_if.only) return false;
+    if(f.show_if.in && !have.some(x=>f.show_if.in.includes(x))) return false; }
+  if(f.when && !flag(f.when,got)) return false;
+  if(f.unless && flag(f.unless,got)) return false;
+  if(f.plan_if){ const p=plans[f.plan]; if(!p) return false;
+    if(f.plan_if==="complete" && p.last<p.total) return false;
+    if(f.plan_if==="changed"){ const t=num(got[f.plan+"_total"]); if(!planOf(f.plan,got) || !t || t===p.total) return false; } }
+  return true;
+}
+function refreshFields(){
+  const got={};       // قيم الحقول الظاهرة فقط، فما يعتمد على حقل مخفي يُخفى معه
+  Object.values(actionInputs).forEach(w=>{
+    const f=w._f, show=visible(f,got); w.classList.toggle("hidden",!show); if(!show) return;
+    if(f.type==="head"){ w.lastChild.textContent=planNote(f.plan,got); return; }
+    const v=w._get(); if(v) got[f.key]=v;
+    w._must = f.required && !(f.optional_when&&flag(f.optional_when,got)) && !(f.key==="chemo_per_cycle"&&planOf("chemo",got));
+    w._req.classList.toggle("hidden",!w._must);
+    if(w._sugg){ const p=f.plan&&f.key===f.plan+"_current"?planOf(f.plan,got):null; const n=p?p.last+1:0;
+      const on=!!p && !v && n<=num(got[f.plan+"_total"]); w._sugg.classList.toggle("hidden",!on);
+      if(on){ w._sugg.textContent="✓ التالية: "+n; w._sugg.onclick=()=>{ w._set(n); w.classList.remove("err"); refreshFields(); saveDraft(); }; } }
+  });
+}
+function planNote(k,got){
+  const p=plans[k]; if(!p) return C.patient.value==null?"":"لا توجد خطة محفوظة لهذا المريض — أدخل العدد الكلي مرة واحدة";
+  if(!planOf(k,got)) return "خطة جديدة — السابقة ستُحفظ كمكتملة";
+  return (p.last>=p.total?"✅ اكتملت الخطة المحفوظة: ":"📋 الخطة المحفوظة: ")+"آخر مسجّل "+p.last+" من "+p.total;
+}
+function fillPlan(k){ const p=plans[k]; const set=(n,v)=>actionInputs[k+n]&&actionInputs[k+n]._set(v);
+  set("_total",p?p.total:""); set("_current",""); set("_reason",""); set("_per_cycle",p&&p.per_cycle||""); }
+function onNewPlan(k){ const on=!!actionInputs[k+"_new"]._get();
+  if(on) ["_total","_current","_reason","_per_cycle"].forEach(n=>actionInputs[k+n]&&actionInputs[k+n]._set("")); else fillPlan(k); }
+// خطط المريض المحفوظة — يُعاد تحميلها عند تغيير المريض أو النوع
+async function loadPlans(){
+  const a=B.schema.actions.find(x=>x.key===actionKey); if(!a||!a.fields.some(f=>f.plan)) return;
+  const pid=C.patient.value, key=actionKey; let got={};
+  if(pid!=null){ try{ got=(await api("/api/plans?patient="+encodeURIComponent(pid))).plans||{}; }catch(e){ toast("⚠️ تعذّر تحميل خطة المريض المحفوظة — أعد اختيار المريض"); } }
+  if(pid!==C.patient.value||key!==actionKey) return;
+  plans=got;
+  a.fields.filter(f=>f.type==="head").forEach(f=>{ actionInputs[f.plan+"_new"]._set(null); fillPlan(f.plan); });
+  if(actionInputs.chemo_session_number) actionInputs.chemo_session_number._set("");
+  refreshFields(); saveDraft();
+}
 
 function onGate(v){
   $("f-gate-count").classList.toggle("hidden",v!=="pending");
@@ -383,7 +466,7 @@ async function restoreDraft(d){
     if(d.main_department){ const it=deptItems.find(x=>x.value===d.main_department); if(it){ C.department.set(it.value,it.label); onDepartment(it); subChips&&subChips.set(d.department); } }
     else if(d.department){ C.department.set(d.department); }
     updateDoctorState(); await loadDoctors(); if(d.doctor) C.doctor.set(d.doctor);
-    if(d.action){ actionChips.set(d.action); renderAction(d.action); Object.entries(d.values||{}).forEach(([k,v])=>{ actionInputs[k]&&actionInputs[k]._set(v); }); refreshShowIf(); }
+    if(d.action){ const a=B.schema.actions.find(x=>x.key===d.action); if(a){ C.action.set(a.key,a.label); renderAction(a.key); await loadPlans(); Object.entries(d.values||{}).forEach(([k,v])=>{ actionInputs[k]&&actionInputs[k]._set(v); }); refreshFields(); } }
     if(d.gate&&d.gate.choice){ gateChips.set(d.gate.choice); onGate(d.gate.choice); if(d.gate.count) countChips.set(d.gate.count); $("gateReason").value=d.gate.reason||"";
       files=(d.gate._tiles||[]).map(t=>({id:t.file_id,name:t.name,kind:t.kind,file_id:t.file_id,status:"ok",url:null})); renderTiles(); }
     if(d.translator) C.translator.set(d.translator);
@@ -399,11 +482,15 @@ function validate(){
   if(!C.hospital.value) bad(C.hospital.host);
   if(!C.department.value) bad(C.department.host); else if(subWrap && !subChips.value) bad(subWrap);
   if(!C.doctor.value) bad(C.doctor.host);
-  if(!actionKey) bad($("f-action"));
+  if(!actionKey) bad(C.action.host);
   Object.values(actionInputs).forEach(w=>{ if(w.classList.contains("hidden")) return; const v=w._get();
     const em=w.querySelector(".emsg");
-    if(w._f.required && !v){ em.textContent="هذا الحقل مطلوب"; bad(w); }
-    else if(v && w._f.min && typeof v==="string" && v.length<w._f.min){ em.textContent=w._f.min+" أحرف على الأقل"; bad(w); } });
+    if(w._f.type==="head") return;
+    if(w._must && !v){ em.textContent="هذا الحقل مطلوب"; bad(w); }
+    else if(v && w._f.min && typeof v==="string" && v.length<w._f.min){ em.textContent=w._f.min+" أحرف على الأقل"; bad(w); }
+    else if(v && w._f.type==="number" && (num(v)<1||num(v)>w._f.max)){ em.textContent="أدخل رقماً بين 1 و"+w._f.max; bad(w); }
+    else if(v && w._f.plan && w._f.key===w._f.plan+"_current" && num(v)>num(actionInputs[w._f.plan+"_total"]._get())){ em.textContent="أكبر من العدد الكلي — عدّل أحدهما"; bad(w); }
+    else if(v && w._f.key==="chemo_session_number" && num(actionInputs.chemo_per_cycle._get())>1 && num(v)>num(actionInputs.chemo_per_cycle._get())){ em.textContent="أكبر من عدد الجلسات في الدورة"; bad(w); } });
   const a=actionKey&&B.schema.actions.find(x=>x.key===actionKey);
   if(a&&a.gate){ if(!gateChips.value) bad($("f-gate")); else if(gateChips.value==="no" && !$("gateReason").value.trim()) bad($("f-gate-reason")); }
   if(first){ first.scrollIntoView({behavior:"smooth",block:"center"}); tg&&tg.HapticFeedback&&tg.HapticFeedback.notificationOccurred("error"); }
@@ -436,7 +523,7 @@ function setBtn(text,enabled){
 async function boot(){
   if(!INIT){ $("loading").textContent="افتح هذا النموذج من زر البوت داخل تيليجرام."; return; }
   try{ B=await api("/api/bootstrap"); }catch(e){ $("loading").textContent="❌ "+e.message; return; }
-  C.patient=Combo($("f-patient"),{label:"👤 المريض",required:true,placeholder:"اكتب اسم المريض…",onChange:()=>{}});
+  C.patient=Combo($("f-patient"),{label:"👤 المريض",required:true,placeholder:"اكتب اسم المريض…",onChange:()=>loadPlans()});
   C.patient.setItems(B.patients.map(p=>({value:p.id,label:p.name})), B.top_patients);
   C.hospital=Combo($("f-hospital"),{label:"🏥 المستشفى",required:true,onChange:onHospital,allTitle:"كل المستشفيات"});
   C.hospital.setItems(B.hospitals.map(h=>({value:h,label:h})), B.top_hospitals);
@@ -447,7 +534,9 @@ async function boot(){
   C.translator=Combo($("f-translator"),{label:"👤 المترجم",required:false,topTitle:"أنت"});
   C.translator.setItems(B.translators.map(n=>({value:n,label:n})), B.me?[B.me]:[]);
   if(B.me) C.translator.set(B.me);
-  actionChips=Chips($("actionChips"),B.schema.actions.map(a=>({value:a.key,label:a.label})),(v)=>{ renderAction(v); saveDraft(); });
+  C.action=Combo($("f-action"),{label:"📋 نوع الإجراء",required:true,tall:true,placeholder:"اكتب أو افتح القائمة…",
+    onChange:(it)=>{ renderAction(it?it.value:null); loadPlans(); }});
+  C.action.setItems(B.schema.actions.map(a=>({value:a.key,label:a.label,group:a.group,search:a.label+" "+(a.search||"")})), B.top_actions);
   gateChips=Chips($("gateChips"),B.schema.gate,(v)=>onGate(v));
   countChips=Chips($("countChips"),[1,2,3,4,5].map(n=>({value:String(n),label:String(n)})),null); countChips.set("1");
   $("gateReason").addEventListener("input",()=>{ $("f-gate-reason").classList.remove("err"); saveDraft(); });

@@ -379,3 +379,227 @@ def test_card_page_is_not_gitignored():
     r = subprocess.run(["git", "ls-files", "miniapp/static/index.html"],
                        cwd=root, capture_output=True, text=True)
     assert r.stdout.strip() == "miniapp/static/index.html"
+
+
+# ── بقية أنواع الإجراء: كل نوع من البطاقة حتى قاعدة البيانات ورسالة المجموعة ────
+_FU = {"followup": {"date": "2027-01-05", "time": "11:00"}, "followup_reason": "سبب-العودة"}
+_PENDING = {"choice": "pending", "count": "1"}
+
+# (النوع، القيم، اسم الإجراء المحفوظ، أعمدة متوقعة، نصوص يجب أن تظهر في رسالة المجموعة)
+ALL_TYPES = [
+    ("final_consult", {"diagnosis": "تشخيص-نهائي", "decision": "قرار-س", "recommendations": "توصية-س"},
+     "استشارة أخيرة", {"followup_date": None, "treatment_plan": "توصية-س"},
+     ["تشخيص-نهائي", "قرار-س", "توصية-س"]),
+    ("surgery_consult", {"diagnosis": "تشخيص-س", "decision": "قرار-س", "operation_name_en": "Appendectomy",
+                         "success_rate": "95%", "benefit_rate": "تحسن-كامل", "tests": "أشعة-س", **_FU},
+     "استشارة مع قرار عملية", {"operation_name_en": "Appendectomy", "success_rate": "95%"},
+     ["تشخيص-س", "Appendectomy", "95%", "تحسن-كامل", "أشعة-س", "سبب-العودة"]),
+    ("admission", {"admission_reason": "سبب-رقود", **_FU},
+     "ترقيد", {"admission_reason": "سبب-رقود", "room_number": "لم يتم التحديد", "notes": "لا يوجد"},
+     ["سبب-رقود", "سبب-العودة"]),
+    ("operation", {"operation_details": "تفاصيل-عملية", "operation_name_en": "Bypass", **_FU},
+     "عملية", {"operation_details": "تفاصيل-عملية", "operation_name_en": "Bypass"},
+     ["تفاصيل-عملية", "Bypass", "سبب-العودة"]),
+    ("inpatient_followup", {"complaint": "حالة-يومية", "decision": "قرار-يومي", "room_number": "غرفة205", **_FU},
+     "متابعة في الرقود", {"room_number": "غرفة205", "complaint_text": "حالة-يومية"},
+     ["حالة-يومية", "قرار-يومي", "غرفة205", "سبب-العودة"]),
+    ("discharge", {"discharge_type": "admission", "admission_summary": "ملخص-رقود", **_FU},
+     "خروج من المستشفى", {"discharge_type": "admission", "admission_summary": "ملخص-رقود",
+                          "operation_details": None}, ["ملخص-رقود", "سبب-العودة"]),
+    ("discharge", {"discharge_type": "operation", "operation_details": "تفاصيل-عملية",
+                   "operation_name_en": "Bypass", **_FU},
+     "خروج من المستشفى", {"discharge_type": "operation", "operation_name_en": "Bypass"},
+     ["تفاصيل-عملية", "Bypass"]),
+    ("emergency", {"complaint": "شكوى-س", "diagnosis": "تشخيص-س", "decision": "قرار-س",
+                   "status": "تم الترقيد", "admission_notes": "خطة-رقود", "admission_type": "الرقود",
+                   "room_number": "غرفة7", **_FU},
+     "طوارئ", {"case_status": "تم الترقيد", "admission_type": "الرقود", "room_number": "غرفة7"},
+     ["شكوى-س", "تشخيص-س", "تم الترقيد", "خطة-رقود", "غرفة7"]),
+    ("emergency", {"complaint": "شكوى-س", "diagnosis": "تشخيص-س", "decision": "قرار-س",
+                   "status": "تم إجراء عملية", "operation_details": "تفاصيل-عملية", **_FU},
+     "طوارئ", {"case_status": "تم إجراء عملية", "operation_details": "تفاصيل-عملية", "admission_type": None},
+     ["تم إجراء عملية", "تفاصيل-عملية"]),
+    ("radiology", {"radiology_type": "رنين-س", "followup": {"date": "2027-01-05"}},
+     "أشعة وفحوصات", {"radiology_type": "رنين-س", "radiology_delivery_date": datetime(2027, 1, 5)},
+     ["رنين-س", "2027"]),
+    ("endoscopy", {"complaint_text": "شكوى-س", "endoscopy_type": "colonoscopy", "endoscopy_result": "نتيجة-س",
+                   "procedures": ["other", "biopsy"], "procedures_other": "إجراء-آخر", **_FU},
+     "المناظير", {"endoscopy_type": "Colonoscopy", "endoscopy_result": "نتيجة-س", "complaint_text": "شكوى-س"},
+     ["شكوى-س", "Colonoscopy", "نتيجة-س", "Biopsy", "إجراء-آخر", "سبب-العودة"]),
+    ("rehab", {"rehab_type": "physical_therapy", "therapy_details": "جلسة-س", **_FU},
+     "علاج طبيعي", {"therapy_details": "جلسة-س"}, ["جلسة-س", "سبب-العودة"]),
+    ("rehab", {"rehab_type": "device", "device_details": "جهاز-س", **_FU},
+     "أجهزة تعويضية", {"device_details": "جهاز-س"}, ["جهاز-س", "سبب-العودة"]),
+    ("dialysis", {"session": "12", "followup": {"date": "2027-01-05"}},
+     "جلسات غسيل الكلى", {"treatment_plan_summary": "🩸 **جلسات غسيل الكلى**\n\nرقم الجلسة الحالية: 12",
+                          "has_paper_report": None}, ["12"]),
+    ("oncology", {"types": ["immuno"], "immuno_total": "6", "immuno_current": "3",
+                  "delivery": "admission", "delivery_days": "2", "complaint": "شكوى-س", **_FU},
+     "العلاج المناعي", {"complaint_text": "شكوى-س", "notes": "لا يوجد"},
+     ["3 من 6", "رقود (2 أيام", "شكوى-س", "سبب-العودة"]),
+    ("oncology", {"types": ["radiation"], "radiation_therapy_type": "IMRT", "radiation_total": "30",
+                  "radiation_current": "5", "radiation_therapy_recommendations": "توصية-س", **_FU},
+     "جلسة إشعاعي", {"radiation_therapy_type": "IMRT", "radiation_therapy_session_number": "5",
+                     "radiation_therapy_remaining": "25", "radiation_therapy_completed": False},
+     ["IMRT", "25", "توصية-س", "سبب-العودة"]),
+]
+
+
+def _submit(env, action, values, gate=_PENDING):
+    from miniapp.submit import submit
+    app = SimpleNamespace(bot=FakeBot(), user_data={UID: {}})
+    r = asyncio.run(submit(app, UID, _payload(action=action, values=values, gate=gate)))
+    assert r["ok"], r
+    return r["report_id"]
+
+
+@pytest.fixture
+def plan_env(env, monkeypatch):
+    import services.treatment_plan_service as tps
+    monkeypatch.setattr(tps, "SessionLocal", env.SL)
+    return env
+
+
+def test_every_action_has_a_save_case():
+    covered = {c[0] for c in ALL_TYPES} | {"new_consult", "periodic_followup",
+                                           "appointment_reschedule", "appointment_booking"}
+    assert covered == set(forms.ACTIONS)
+
+
+@pytest.mark.parametrize("action,values,saved_as,columns,shown", ALL_TYPES,
+                         ids=[f"{c[0]}-{i}" for i, c in enumerate(ALL_TYPES)])
+def test_action_type_saves_and_shows_in_group(plan_env, action, values, saved_as, columns, shown):
+    from services.broadcast_service import format_report_message
+    rid = _submit(plan_env, action, values)
+    with plan_env.SL() as s:
+        rep = s.get(Report, rid)
+        assert rep.medical_action == saved_as
+        for col, want in columns.items():
+            assert getattr(rep, col) == want, col
+        if "followup_reason" in values:
+            assert rep.followup_date == datetime(2027, 1, 5) and rep.followup_time == "11:00"
+            assert rep.followup_reason == "سبب-العودة"
+        assert forms.action_key_of(rep.medical_action) == action
+    text = format_report_message(plan_env.sent[0]).replace("\\", "")
+    for word in shown:
+        assert word in text, f"{word} غير ظاهر في:\n{text}"
+
+
+def test_hidden_field_values_are_ignored():
+    base = {"complaint": "a", "diagnosis": "b", "decision": "c", **_FU}
+    # بُدّلت الحالة إلى «خروج» بعد تعبئة حقول الترقيد ⇒ لا تُحفظ ولا يُطلب رقم الغرفة
+    out = forms.build_action_fields("emergency", dict(
+        base, status="تم الخروج من الطوارئ", admission_notes="x", admission_type="الرقود", room_number="1"))
+    assert not {"admission_notes", "admission_type", "room_number"} & set(out)
+    with pytest.raises(FormError) as e:
+        forms.build_action_fields("emergency", dict(base, status="تم الترقيد", admission_notes="x",
+                                                    admission_type="الرقود"))
+    assert "رقم الغرفة" in str(e.value)
+    with pytest.raises(FormError):
+        forms.build_action_fields("endoscopy", {"complaint_text": "a", "endoscopy_type": "both",
+                                                "endoscopy_result": "r", "procedures": ["hack"], **_FU})
+
+
+def _plan(env, key):
+    from services.treatment_plan_service import get_active_plan
+    return get_active_plan(1, key)
+
+
+def test_oncology_plan_lifecycle(plan_env):
+    """خطة جديدة ← جلسة تالية ← تمديد مع سبب ← خطة جديدة بعد الاكتمال."""
+    from db.models import TreatmentPlan, TreatmentPlanChangeLog
+    common = {"types": ["chemo"], "delivery": "outpatient", "complaint": "شكوى", **_FU}
+    rid = _submit(plan_env, "oncology", {**common, "chemo_total": "4", "chemo_current": "1",
+                                         "chemo_per_cycle": "3", "chemo_session_number": "2"})
+    p = _plan(plan_env, "chemo")
+    assert (p["total_sessions"], p["current_session"], p["cycle_has_sessions"]) == (4, 1, 3)
+    with plan_env.SL() as s:
+        assert s.get(Report, rid).chemo_session_number == 2
+
+    _submit(plan_env, "oncology", {**common, "chemo_total": "4", "chemo_current": "٢"})   # أرقام عربية
+    p2 = _plan(plan_env, "chemo")
+    assert p2["id"] == p["id"] and p2["current_session"] == 2 and p2["cycle_has_sessions"] == 3
+    with plan_env.SL() as s:
+        assert s.query(TreatmentPlanChangeLog).count() == 0          # تقدّم عادي ليس تعديلاً
+
+    rid = _submit(plan_env, "oncology", {**common, "chemo_total": "6", "chemo_current": "6",
+                                         "chemo_reason": "قرار الطبيب"})
+    p3 = _plan(plan_env, "chemo")
+    assert p3["id"] == p["id"] and (p3["total_sessions"], p3["current_session"]) == (6, 6)
+    with plan_env.SL() as s:
+        assert s.query(TreatmentPlanChangeLog).count() == 1
+        assert "من 4 إلى 6 — قرار الطبيب" in s.get(Report, rid).treatment_plan_summary
+
+    _submit(plan_env, "oncology", {**common, "chemo_new": ["yes"], "chemo_total": "2",
+                                   "chemo_current": "1", "chemo_per_cycle": "1"})
+    p4 = _plan(plan_env, "chemo")
+    assert p4["id"] != p["id"] and (p4["total_sessions"], p4["cycle_has_sessions"]) == (2, 0)
+    with plan_env.SL() as s:
+        assert s.get(TreatmentPlan, p["id"]).status == "completed"
+
+
+def test_oncology_several_types_in_one_report(plan_env):
+    from services.broadcast_service import format_report_message
+    rid = _submit(plan_env, "oncology", {
+        "types": ["radiation", "chemo"], "chemo_total": "6", "chemo_current": "2", "chemo_per_cycle": "1",
+        "radiation_total": "30", "radiation_current": "10",
+        "delivery": "admission", "delivery_days": "3", "complaint": "شكوى", **_FU})
+    with plan_env.SL() as s:
+        rep = s.get(Report, rid)
+        assert rep.medical_action == "العلاج الكيماوي + جلسة إشعاعي"
+        assert rep.radiation_therapy_type is None
+    text = format_report_message(plan_env.sent[0]).replace("\\", "")
+    for word in ("2 من 6", "10 من 30", "رقود (3 أيام"):
+        assert word in text, text
+    assert _plan(plan_env, "chemo")["current_session"] == 2
+    assert _plan(plan_env, "radiation")["current_session"] == 10
+
+
+def test_radiation_last_session_needs_no_return_date(plan_env):
+    v = {"types": ["radiation"], "radiation_therapy_type": "IMRT", "radiation_total": "30"}
+    rid = _submit(plan_env, "oncology", {**v, "radiation_current": "30",
+                                         "radiation_therapy_final_notes": "ممتاز"})
+    with plan_env.SL() as s:
+        rep = s.get(Report, rid)
+        assert rep.radiation_therapy_completed and rep.followup_date is None
+        assert rep.followup_reason == "اكتمال العلاج الإشعاعي. ملاحظات: ممتاز"
+    with pytest.raises(FormError):                         # قبل الاكتمال الموعد إلزامي
+        forms.build_action_fields("oncology", {**v, "radiation_current": "29"})
+
+
+def test_oncology_rejects_impossible_numbers():
+    v = {"types": ["immuno"], "immuno_total": "4", "delivery": "outpatient", "complaint": "x", **_FU}
+    for cur in ("5", "0", "abc", "-1", "9" * 9):
+        with pytest.raises(FormError):
+            forms.build_action_fields("oncology", {**v, "immuno_current": cur})
+    with pytest.raises(FormError):
+        forms.build_action_fields("oncology", {**_FU, "types": []})
+
+
+def test_plans_endpoint_and_top_actions(plan_env, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    from miniapp import data as md, server
+    monkeypatch.setattr(server, "_bot_token", lambda: TOKEN)
+    _submit(plan_env, "oncology", {"types": ["targeted"], "targeted_total": "8", "targeted_current": "3",
+                                   "delivery": "outpatient", "complaint": "x", **_FU})
+    assert md.top_actions(UID) == ["oncology"]
+
+    async def run():
+        client = TestClient(TestServer(server.build_app(SimpleNamespace())))
+        await client.start_server()
+        h = {"X-Telegram-Init-Data": _init()}
+        try:
+            assert (await client.get("/api/plans?patient=1")).status == 401
+            r = await client.get("/api/plans?patient=1", headers=h)
+            assert (await r.json())["plans"] == {"targeted": {"total": 8, "last": 3, "per_cycle": None}}
+            for bad in ("2", "abc", ""):                   # مسافر مخفي أو معرّف غير صالح
+                r = await client.get("/api/plans", params={"patient": bad}, headers=h)
+                assert (await r.json())["plans"] == {}
+        finally:
+            await client.close()
+    asyncio.run(run())
+
+
+def test_action_groups_are_contiguous():
+    groups = [a["group"] for a in forms.public_schema()["actions"]]
+    assert [g for i, g in enumerate(groups) if i == 0 or groups[i - 1] != g] == forms.GROUPS

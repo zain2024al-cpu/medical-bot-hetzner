@@ -15,7 +15,7 @@ from aiohttp import web
 
 from miniapp import data as md
 from miniapp.auth import AuthError, validate_init_data
-from miniapp.forms import FormError, public_schema
+from miniapp.forms import FormError, public_plans, public_schema
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +69,7 @@ async def bootstrap(request):
         "translators": md.translators(),
         "doctors": md.all_doctors(),
         "schema": public_schema(),
+        "top_actions": md.top_actions(uid),
     })
 
 
@@ -81,6 +82,16 @@ async def doctors(request):
     uid = _user(request)
     h, d = request.query.get("hospital", ""), request.query.get("department", "")
     return web.json_response({"items": await md.doctors(h, d), "top": md.top_doctors(uid, h, d)})
+
+
+async def plans(request):
+    """خطط الأورام المحفوظة للمريض المختار."""
+    _user(request)
+    raw = request.query.get("patient", "")
+    pid = int(raw) if raw.isdecimal() else 0
+    if pid not in {p["id"] for p in md.patients()}:
+        return web.json_response({"plans": {}})
+    return web.json_response({"plans": public_plans(md.patient_plans(pid))})
 
 
 def _kind(content_type: str, filename: str) -> str:
@@ -191,6 +202,7 @@ def build_app(tg_application) -> web.Application:
     app.router.add_get("/api/bootstrap", bootstrap)
     app.router.add_get("/api/departments_top", departments_top)
     app.router.add_get("/api/doctors", doctors)
+    app.router.add_get("/api/plans", plans)
     app.router.add_post("/api/submit", submit)
     app.router.add_post("/api/upload", upload)
     return app

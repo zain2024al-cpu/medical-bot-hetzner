@@ -76,7 +76,8 @@ def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
         "doctor_name": req("doctor", "الطبيب"),
         "_source": "miniapp",
     }
-    tmp.update(build_action_fields(action, payload.get("values") or {}))
+    plans = md.patient_plans(pid) if action == "oncology" else None
+    tmp.update(build_action_fields(action, payload.get("values") or {}, plans))
     gate, wants_files = build_gate_fields(action, payload.get("gate"))
     tmp.update(gate)
     if wants_files:

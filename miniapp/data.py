@@ -164,6 +164,30 @@ def top_doctors(tg_id: int, hospital: str, department: str) -> list[str]:
     return _top((r[0] or "").strip() for r in rows)
 
 
+# ── نوع الإجراء وخطط العلاج ───────────────────────────────────────────────────
+def top_actions(tg_id: int) -> list[str]:
+    """مفاتيح أكثر أنواع الإجراء استعمالاً عند هذا المترجم."""
+    import db.session as dbs
+    from db.models import Report
+    from miniapp.forms import action_key_of
+    with dbs.SessionLocal() as s:
+        rows = (s.query(Report.medical_action)
+                .filter(Report.submitted_by_user_id == tg_id, Report.created_at >= _since()).all())
+    return _top(action_key_of(r[0]) for r in rows)
+
+
+def patient_plans(patient_id: int) -> dict:
+    """{نوع العلاج: الخطة النشطة} — المصدر نفسه الذي تقرأه شاشات الأورام."""
+    from miniapp.forms import ONCOLOGY
+    from services.treatment_plan_service import get_active_plan
+    out = {}
+    for key, *_ in ONCOLOGY:
+        plan = get_active_plan(patient_id, key)
+        if plan:
+            out[key] = plan
+    return out
+
+
 # ── المترجمون ────────────────────────────────────────────────────────────────
 def translators() -> list[str]:
     """نفس ترتيب شاشة اختيار المترجم (الأكثر نشراً أولاً)."""

@@ -13,7 +13,7 @@ from aiohttp import web
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from miniapp.forms import FormError, build_action_fields, build_gate_fields, public_schema  # noqa: E402
+from miniapp.forms import FormError, build_action_fields, build_gate_fields, public_plans, public_schema  # noqa: E402
 
 DEPTS = [
     {"name": "الجراحة", "main": True, "subs": ["الجراحة العامة", "جراحة العظام", "جراحة التجميل", "جراحة المسالك البولية"]},
@@ -32,7 +32,11 @@ BOOT = {
     "translators": ["ادريس", "معتز", "هاشم", "مصطفى"],
     "doctors": ["Dr. Kumar", "Dr. Anand", "Dr. Suresh Babu", "د. أحمد منصور"],
     "schema": public_schema(),
+    "top_actions": ["new_consult", "periodic_followup", "oncology"],
 }
+# المريض 1: كيماوي 2 من 6، ومناعي مكتمل 4 من 4
+PLANS = {1: {"chemo": {"id": 1, "mode": "sessions", "total_sessions": 6, "current_session": 2, "cycle_has_sessions": 3},
+             "immuno": {"id": 2, "mode": "sessions", "total_sessions": 4, "current_session": 4, "cycle_has_sessions": None}}}
 
 
 async def index(r):
@@ -53,10 +57,15 @@ async def docs(r):
     return web.json_response({"items": ["Dr. Kumar", "Dr. Rajesh", "Dr. Priya"], "top": ["Dr. Kumar"]})
 
 
+async def plans(r):
+    return web.json_response({"plans": public_plans(PLANS.get(int(r.query.get("patient") or 0), {}))})
+
+
 async def submit(r):
     p = await r.json()
     try:
-        out = build_action_fields(p.get("action"), p.get("values"))
+        out = build_action_fields(p.get("action"), p.get("values"),
+                                  PLANS.get((p.get("patient") or {}).get("id")))
         g, wait = build_gate_fields(p.get("action"), p.get("gate"))
     except FormError as e:
         return web.json_response({"ok": False, "error": str(e)}, status=400)
@@ -82,6 +91,7 @@ app.router.add_get("/", index)
 app.router.add_get("/api/bootstrap", boot)
 app.router.add_get("/api/departments_top", dtop)
 app.router.add_get("/api/doctors", docs)
+app.router.add_get("/api/plans", plans)
 app.router.add_post("/api/submit", submit)
 app.router.add_post("/api/upload", upload)
 
