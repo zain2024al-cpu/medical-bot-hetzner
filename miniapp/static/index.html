@@ -180,13 +180,7 @@ textarea{min-height:84px;resize:vertical}
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) { tg.ready(); tg.expand(); }
 const DEMO = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && new URLSearchParams(location.search).has("demo");
-const IN_TG = !!(tg && tg.platform && tg.platform !== "unknown");
-// زر لوحة المفاتيح: مفتاح الدخول في الرابط — يُرفع منه فوراً ويبقى لهذه الجلسة فقط
-const CARD_KEY = (()=>{ const u=new URL(location.href); let k=u.searchParams.get("k");
-  try{ if(k) sessionStorage.setItem("card_key",k); else k=sessionStorage.getItem("card_key"); }catch(e){}
-  if(u.searchParams.has("k")){ u.searchParams.delete("k"); history.replaceState(null,"",u); }
-  return k; })();
-const INIT = (tg && tg.initData) || (CARD_KEY ? "key:"+CARD_KEY : DEMO ? "demo" : "");
+const INIT = (tg && tg.initData) || (DEMO ? "demo" : "");
 const EDIT_ID = new URLSearchParams(location.search).get("edit");   // تعديل تقرير منشور
 const DRAFT_KEY = "miniapp_draft_v1";
 const $ = (id) => document.getElementById(id);
@@ -229,7 +223,7 @@ function setTheme(t,keep){
   document.documentElement.dataset.theme=t; const dark=t==="dark", b=$("themeBtn");
   b.replaceChildren(icon(dark?"sun":"moon")); b.setAttribute("aria-label",dark?"المظهر الفاتح":"المظهر الداكن");
   if(keep) try{ localStorage.setItem("miniapp_theme",t); }catch(e){}
-  if(IN_TG) try{                       // إطار تيليجرام نفسه بألوان البطاقة
+  if(tg&&tg.initData) try{                       // إطار تيليجرام نفسه بألوان البطاقة
     tg.setHeaderColor(dark?"#0d2f2a":"#0a3a34"); tg.setBackgroundColor(dark?"#0b1a18":"#e9f0ee");
     tg.setBottomBarColor&&tg.setBottomBarColor(dark?"#0b1a18":"#e9f0ee");
     tg.MainButton.setParams({color:dark?"#4dbfa9":"#0f5c52",text_color:dark?"#04211c":"#ffffff"});
@@ -253,7 +247,7 @@ async function api(path, opts){
   let r; try{ r = await fetch(path, Object.assign({headers:{"X-Telegram-Init-Data":INIT,"Content-Type":"application/json"}}, opts||{})); }
   catch(e){ throw new Error("انقطع الاتصال — بياناتك ما زالت في البطاقة، حاول مرة أخرى"); }
   let body=null; try{ body=await r.json(); }catch(e){}
-  if(!r.ok && !(body && body.error)) throw new Error(r.status===401 ? "انتهت صلاحية الدخول. أرسل ‎/start للبوت ثم افتح البطاقة من جديد" : r.status===403 ? "غير مصرّح لك باستخدام النموذج" : "خطأ في الاتصال ("+r.status+")");
+  if(!r.ok && !(body && body.error)) throw new Error(r.status===401||r.status===403 ? "غير مصرّح لك باستخدام النموذج" : "خطأ في الاتصال ("+r.status+")");
   return body;
 }
 
@@ -682,7 +676,7 @@ async function send(){
 }
 const SEND_LABEL = EDIT_ID ? "حفظ التعديل" : "نشر التقرير";
 function setBtn(text,enabled){
-  if(IN_TG&&tg.MainButton){ tg.MainButton.setText(text); enabled?tg.MainButton.enable():tg.MainButton.disable(); if(!enabled) tg.MainButton.showProgress(); else tg.MainButton.hideProgress(); }
+  if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText(text); enabled?tg.MainButton.enable():tg.MainButton.disable(); if(!enabled) tg.MainButton.showProgress(); else tg.MainButton.hideProgress(); }
   const b=$("fallbackBtn"); b.textContent=text; b.disabled=!enabled;
 }
 
@@ -716,7 +710,7 @@ async function boot(){
   if(EDIT_ID){ document.title="تعديل التقرير #"+EDIT_REPORT.id; $("caseTitle").textContent="تعديل التقرير #"+EDIT_REPORT.id; await restoreDraft(EDIT_REPORT); }
   else { const d=readDraft(); if(d && await askDraft(d)) await restoreDraft(d); else dropDraft(); }
   $("form").classList.remove("hidden");
-  if(IN_TG&&tg.MainButton){ tg.MainButton.setText(SEND_LABEL); tg.MainButton.show(); tg.MainButton.onClick(send); }
+  if(tg&&tg.MainButton&&tg.initData){ tg.MainButton.setText(SEND_LABEL); tg.MainButton.show(); tg.MainButton.onClick(send); }
   else { $("fallbackBtn").textContent=SEND_LABEL; $("fallbackBtn").classList.remove("hidden"); }
   $("fallbackBtn").addEventListener("click",send);
 }

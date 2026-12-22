@@ -1,21 +1,16 @@
 """معالجات المحادثة الخاصة بالـ Mini App:
 
-• زر «تقرير جديد (بطاقة)» في لوحة المفاتيح — يفتح البطاقة مباشرة (للمختبِرين).
-• /card أو كتابة «تقرير جديد» — رد فيه زر يفتحها (البوت لا يستطيع فتحها وحده).
+• /card وزر القائمة — يفتحان نموذج التقرير (للمختبِرين).
 • زر التقرير في قائمة «تعديل التقارير» يفتحه في البطاقة نفسها.
 """
 from __future__ import annotations
 
 import logging
 
-from telegram import (
-    InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, Update, WebAppInfo,
-)
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import (
     ApplicationHandlerStop, CommandHandler, ContextTypes, MessageHandler, filters,
 )
-
-from miniapp.auth import make_card_key
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +54,6 @@ def edit_button(report, tg_id: int, title: str) -> InlineKeyboardButton | None:
                                 web_app=WebAppInfo(url=f"{miniapp_url()}/?edit={report.id}"))
 
 
-def card_keyboard_button(tg_id: int) -> KeyboardButton:
-    """زر لوحة المفاتيح الذي يفتح البطاقة مباشرة. هوية المترجم في مفتاح موقَّع
-    داخل الرابط، لأن تيليجرام لا يرسل initData من هذا النوع من الأزرار."""
-    from config.settings import BOT_TOKEN
-    key = make_card_key(tg_id, BOT_TOKEN)
-    return KeyboardButton(MENU_BUTTON, web_app=WebAppInfo(url=f"{miniapp_url()}/?k={key}"))
-
-
 async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if not is_tester(uid):
@@ -82,6 +69,6 @@ async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 def register(app) -> None:
     app.add_handler(CommandHandler("card", on_card, filters=filters.ChatType.PRIVATE), group=GROUP)
-    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Text([MENU_BUTTON, "تقرير جديد"]), on_card),
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Text([MENU_BUTTON]), on_card),
                     group=GROUP)
     logger.info("[miniapp] handlers registered (group %s)", GROUP)

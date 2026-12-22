@@ -13,8 +13,6 @@ import time
 from urllib.parse import parse_qsl
 
 MAX_AGE_SECONDS = 24 * 3600
-KEY_PREFIX = "key:"
-KEY_DAYS = 30
 
 
 class AuthError(Exception):
@@ -48,32 +46,6 @@ def validate_init_data(init_data: str, bot_token: str, max_age: int = MAX_AGE_SE
     if not isinstance(user, dict) or not user.get("id"):
         raise AuthError("no user")
     return user
-
-
-# ── مفتاح زر لوحة المفاتيح ────────────────────────────────────────────────────
-# تيليجرام يفتح الصفحة من زر لوحة المفاتيح بلا initData. فيحمل رابط الزر مفتاحاً
-# نوقّعه نحن: المستخدم + تاريخ الانتهاء. الصلاحية نفسها (معتمد/مختبِر) تُفحص مع كل طلب.
-def _key_sig(body: str, bot_token: str) -> str:
-    secret = hmac.new(b"MiniAppCardKey", bot_token.encode(), hashlib.sha256).digest()
-    return hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
-
-
-def make_card_key(tg_id: int, bot_token: str, now: float | None = None) -> str:
-    if not bot_token:
-        raise AuthError("missing bot token")
-    body = f"{int(tg_id)}.{int(now or time.time()) + KEY_DAYS * 86400}"
-    return f"{body}.{_key_sig(body, bot_token)}"
-
-
-def read_card_key(key: str, bot_token: str, now: float | None = None) -> int:
-    body, _, sig = (key or "").rpartition(".")
-    if not body or not bot_token or not hmac.compare_digest(
-            _key_sig(body, bot_token).encode(), sig.encode()):
-        raise AuthError("bad key")
-    uid, _, expires = body.partition(".")
-    if int(expires) < (now or time.time()):
-        raise AuthError("expired")
-    return int(uid)
 
 
 def sign_for_tests(fields: dict, bot_token: str) -> str:
