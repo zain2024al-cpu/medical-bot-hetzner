@@ -255,6 +255,11 @@ async function api(path, opts){
 // items: [{value,label,hint,search}], top: [value...]
 // السهم يفتح القائمة أو يخفيها، والكتابة تعرض الاقتراحات المطابقة فقط.
 // opt.free: النص المكتوب هو القيمة مباشرةً (الطبيب) والاقتراحات للمساعدة.
+// الضغطة التي تغلق قائمة مفتوحة لا تصل للزر الذي تحتها (كانت تفتح «المواعيد»
+// تحت قائمة الأطباء). الحقول مستثناة: لمس حقل آخر ينتقل إليه مباشرة.
+let swallowClick=false;
+document.addEventListener("pointerdown",()=>{ swallowClick=false; },true);
+document.addEventListener("click",(e)=>{ if(swallowClick){ swallowClick=false; e.preventDefault(); e.stopPropagation(); } },true);
 function Combo(host, opt){
   const self = {value:null, label:"", items:[], extra:[], top:[]};
   const lab = el("label","l",opt.label+" "); if(opt.required){ lab.appendChild(el("span","req","*")); }
@@ -323,7 +328,9 @@ function Combo(host, opt){
   clear.addEventListener("click",()=>{ self.set(null); setErr(); host.classList.remove("err"); close(); opt.onChange && opt.onChange(null); input.focus(); saveDraft(); });
   // لمس أي مكان خارج الحقل أو الانتقال لحقل آخر يغلق القائمة
   let inside=false;
-  const away=(e)=>{ const now=box.contains(e.target); if(!now && (inside||mode)) leave(); inside=now; };
+  const away=(e)=>{ const now=box.contains(e.target); 
+    if(!now && mode && e.type==="pointerdown" && !e.target.closest(".box,input,select,textarea")) swallowClick=true;
+    if(!now && (inside||mode)) leave(); inside=now; };
   document.addEventListener("pointerdown",away); document.addEventListener("focusin",away);
   self.host=host; self.input=input; self.commit=leave;
   return self;
