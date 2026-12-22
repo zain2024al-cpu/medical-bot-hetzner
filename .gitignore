@@ -149,6 +149,7 @@ config.env
 # 🌐 Web assets (if any)
 static/
 !miniapp/static/
+!miniapp/static/index.html
 media/
 
 # 🔧 Tools
