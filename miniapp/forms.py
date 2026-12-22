@@ -156,6 +156,19 @@ ACTIONS: dict[str, dict] = {
             _FOLLOWUP, _FOLLOWUP_REASON,
         ],
     },
+    "anesthesia_consult": {
+        "label": "استشارة التخدير", "group": CONSULT, "flow": "anesthesia_consult",
+        "medical_action": "استشارة التخدير", "gate": True,
+        "fields": [
+            _f("decision", "📝 قرار الطبيب"),
+            _f("notes", "📝 ملاحظات"),
+            _f("tests", "🧪 الفحوصات", required=False, empty="لا يوجد"),
+            _f("has_followup", "📅 هل يوجد تاريخ عودة؟", "choice",
+               options=_opts([("yes", "✅ نعم"), ("no", "❌ لا")])),
+            {**_FOLLOWUP, "show_if": _case("has_followup", "yes")},
+            {**_FOLLOWUP_REASON, "show_if": _case("has_followup", "yes")},
+        ],
+    },
     "admission": {
         "label": "ترقيد", "group": ADMISSION, "flow": "admission",
         "medical_action": "ترقيد", "gate": True,
@@ -460,6 +473,12 @@ def _final_consult(got, out, plans):
     out.update(got, complaint_text="", followup_reason="استشارة أخيرة - لا يوجد عودة")
 
 
+def _anesthesia(got, out, plans):
+    if got.pop("has_followup") == "no":
+        out.update(followup_time=None, followup_reason="لا يوجد")
+    out.update(got)
+
+
 def _radiology(got, out, plans):
     out.update(got, radiology_delivery_date=out["followup_date"],
                followup_reason="تسليم نتائج الأشعة والفحوصات")
@@ -566,6 +585,7 @@ def _oncology(got, out, plans):
 _SPECIAL = {
     "new_consult": _new_consult, "appointment_reschedule": _reschedule,
     "appointment_booking": _booking, "final_consult": _final_consult, "radiology": _radiology,
+    "anesthesia_consult": _anesthesia,
     "endoscopy": _endoscopy, "rehab": _rehab, "dialysis": _dialysis, "oncology": _oncology,
 }
 

@@ -55,6 +55,7 @@ _LABELS = {
     "periodic_followup": ("التشخيص", "قرار الطبيب"),
     "inpatient_followup": ("التشخيص", "قرار الطبيب"),
     "final_consult": ("التشخيص النهائي", "قرار الطبيب", "التوصيات الطبية"),
+    "anesthesia_consult": ("قرار الطبيب", "الفحوصات المطلوبة"),
     "surgery_consult": ("التشخيص", "قرار الطبيب", "اسم العملية بالإنجليزي", "نسبة نجاح العملية",
                         "نسبة الاستفادة من العملية", "الفحوصات المطلوبة"),
     "emergency": ("التشخيص", "قرار الطبيب", "وضع الحالة", "ملاحظات الرقود", "نوع الترقيد",
@@ -141,6 +142,9 @@ def _values(r, action: str) -> dict | None:
     if action == "final_consult":
         return {"diagnosis": get("diagnosis", "التشخيص النهائي"), "decision": decision,
                 "recommendations": get("treatment_plan", "التوصيات الطبية")}
+    if action == "anesthesia_consult":
+        return {"decision": decision, "notes": _t(r.notes), "tests": _t(r.medications),
+                "has_followup": "yes" if r.followup_date else "no"}
     if action == "surgery_consult":
         return {"diagnosis": get("diagnosis", "التشخيص"), "decision": decision,
                 "operation_name_en": get("operation_name_en", "اسم العملية بالإنجليزي"),

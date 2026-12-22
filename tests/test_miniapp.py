@@ -358,6 +358,13 @@ _PENDING = {"choice": "pending", "count": "1"}
 
 # (النوع، القيم، اسم الإجراء المحفوظ، أعمدة متوقعة، نصوص يجب أن تظهر في رسالة المجموعة)
 ALL_TYPES = [
+    ("anesthesia_consult", {"decision": "قرار-س", "notes": "ملاحظة-س", "tests": "فحص-س",
+                            "has_followup": "yes", **_FU},
+     "استشارة التخدير", {"notes": "ملاحظة-س", "medications": "فحص-س"},
+     ["قرار-س", "ملاحظة-س", "فحص-س", "سبب-العودة", "2027"]),
+    ("anesthesia_consult", {"decision": "قرار-س", "notes": "ملاحظة-س", "has_followup": "no"},
+     "استشارة التخدير", {"followup_date": None, "followup_reason": "لا يوجد", "medications": "لا يوجد"},
+     ["قرار-س", "ملاحظة-س"]),
     ("final_consult", {"diagnosis": "تشخيص-نهائي", "decision": "قرار-س", "recommendations": "توصية-س"},
      "استشارة أخيرة", {"followup_date": None, "treatment_plan": "توصية-س"},
      ["تشخيص-نهائي", "قرار-س", "توصية-س"]),
@@ -454,6 +461,25 @@ def test_action_type_saves_and_shows_in_group(plan_env, action, values, saved_as
     text = format_report_message(plan_env.sent[0]).replace("\\", "")
     for word in shown:
         assert word in text, f"{word} غير ظاهر في:\n{text}"
+
+
+def test_anesthesia_return_date_is_optional_but_must_be_answered(edit_env):
+    base = {"decision": "a", "notes": "b"}
+    with pytest.raises(FormError) as e:                    # بلا إجابة
+        forms.build_action_fields("anesthesia_consult", base)
+    assert "تاريخ عودة" in str(e.value)
+    with pytest.raises(FormError) as e:                    # نعم بلا تاريخ
+        forms.build_action_fields("anesthesia_consult", dict(base, has_followup="yes"))
+    assert "موعد العودة" in str(e.value) and "سبب العودة" in str(e.value)
+    out = forms.build_action_fields("anesthesia_consult", dict(base, has_followup="no", **_FU))
+    assert out["followup_date"] is None and out["followup_reason"] == "لا يوجد"   # تاريخ عالق يُهمَل
+    # تعديل المنشور: من نعم إلى لا يمحو التاريخ والسبب من التقرير والمجموعة
+    from services.broadcast_service import format_report_message
+    rid = _submit(edit_env, "anesthesia_consult", dict(base, has_followup="yes", **_FU))
+    assert _edit(edit_env, rid, values={"has_followup": "no"})["ok"]
+    row = _row(edit_env, rid)
+    assert row["followup_date"] is None and not row["followup_time"] and row["followup_reason"] == "لا يوجد"
+    assert "العودة" not in format_report_message(edit_env.sent[-1])
 
 
 def test_hidden_field_values_are_ignored():
