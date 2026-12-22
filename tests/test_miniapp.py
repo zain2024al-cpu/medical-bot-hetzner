@@ -303,3 +303,46 @@ def test_forged_file_ids_only_falls_back_to_chat(env):
     app = SimpleNamespace(bot=FakeBot(), user_data={UID: {}})
     r = asyncio.run(sm.submit(app, UID, _payload(gate={"choice": "yes", "files": ["FORGED"]})))
     assert r["awaiting_files"] and not env.sent
+
+
+def test_top_lists_endpoints_after_saved_report(env, monkeypatch):
+    """قوائم «الأكثر معك» تقرأ أعمدة Report الفعلية (كان department_name غير موجود ⇒ 500)."""
+    from aiohttp.test_utils import TestClient, TestServer
+    from miniapp import server
+    from miniapp import data as md
+    from miniapp.submit import submit
+    monkeypatch.setattr(server, "_bot_token", lambda: TOKEN)
+
+    async def _docs(h, d):
+        return ["Dr. Kumar"]
+    monkeypatch.setattr(md, "doctors", _docs)
+
+    async def run():
+        res = await submit(SimpleNamespace(bot=FakeBot(), user_data={UID: {}}), UID, _payload())
+        assert res["ok"]
+        client = TestClient(TestServer(server.build_app(SimpleNamespace())))
+        await client.start_server()
+        h = {"X-Telegram-Init-Data": _init()}
+        try:
+            for hosp in ("", "Apollo Chennai"):
+                r = await client.get("/api/departments_top", params={"hospital": hosp}, headers=h)
+                assert r.status == 200 and (await r.json())["top"] == ["جراحة العظام"]
+            r = await client.get("/api/doctors", headers=h, params={
+                "hospital": "Apollo Chennai", "department": "جراحة العظام"})
+            assert r.status == 200 and (await r.json())["top"] == ["Dr. Kumar"]
+        finally:
+            await client.close()
+        assert md.top_patients(UID, {1}) == [1]
+    asyncio.run(run())
+
+
+def test_miniapp_url_follows_file(monkeypatch, tmp_path):
+    from miniapp.handlers import miniapp_url
+    f = tmp_path / "url.txt"
+    monkeypatch.setenv("MINIAPP_URL", "https://fixed.example")
+    monkeypatch.setenv("MINIAPP_URL_FILE", str(f))
+    assert miniapp_url() == "https://fixed.example"          # الملف غير موجود بعد
+    f.write_text("https://a.example/\n", encoding="utf-8")
+    assert miniapp_url() == "https://a.example"
+    f.write_text("https://b.example", encoding="utf-8")
+    assert miniapp_url() == "https://b.example"

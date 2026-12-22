@@ -29,6 +29,16 @@ _CANCEL = "mapp:cancel"
 
 def miniapp_url() -> str:
     import os
+    # للتجربة المحلية: رابط مؤقت يتبدّل ⇒ يُقرأ من ملف يحدّثه مشغّل النفق
+    path = (os.getenv("MINIAPP_URL_FILE") or "").strip()
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                url = f.read().strip().rstrip("/")
+            if url.startswith("https://"):
+                return url
+        except OSError:
+            logger.debug("MINIAPP_URL_FILE unreadable", exc_info=True)
     return (os.getenv("MINIAPP_URL") or "").strip().rstrip("/")
 
 

@@ -85,7 +85,7 @@ def top_departments(tg_id: int, hospital: str) -> list[str]:
     import db.session as dbs
     from db.models import Report
     with dbs.SessionLocal() as s:
-        q = s.query(Report.department_name).filter(
+        q = s.query(Report.department).filter(
             Report.submitted_by_user_id == tg_id, Report.created_at >= _since())
         if hospital:
             q = q.filter(Report.hospital_name == hospital)
@@ -124,7 +124,7 @@ def top_doctors(tg_id: int, hospital: str, department: str) -> list[str]:
         if hospital:
             q = q.filter(Report.hospital_name == hospital)
         if department:
-            q = q.filter(Report.department_name == department)
+            q = q.filter(Report.department == department)
         rows = q.all()
     return _top((r[0] or "").strip() for r in rows)
 
