@@ -1,0 +1,152 @@
+"""بيانات القوائم للـ Mini App — تعيد استعمال مصادر مسار المحادثة نفسها
+(نفس قواعد ظهور المرضى، نفس ترتيب المستشفيات الشخصي، نفس بحث الأطباء)."""
+from __future__ import annotations
+
+import logging
+from collections import Counter
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+logger = logging.getLogger(__name__)
+
+TOP_N = 5
+TOP_WINDOW_DAYS = 90
+
+
+def _since():
+    return datetime.utcnow() - timedelta(days=TOP_WINDOW_DAYS)
+
+
+def _top(values, n=TOP_N):
+    c = Counter(v for v in values if v)
+    return [v for v, _ in c.most_common(n)]
+
+
+# ── المرضى ────────────────────────────────────────────────────────────────────
+def patients() -> list[dict]:
+    """كل المرضى الظاهرين في تقارير المترجمين الاعتيادية: [{id, name}]."""
+    import db.session as dbs
+    from db.models import Patient
+    from shared.selectors.patient_selector._data import report_flow_patient_visible
+    out, seen = [], set()
+    with dbs.SessionLocal() as s:
+        for p in s.query(Patient).order_by(Patient.full_name).all():
+            name = (p.full_name or "").strip()
+            if not name or name in seen:
+                continue
+            if not report_flow_patient_visible(p.patient_type, None, getattr(p, "archived_at", None)):
+                continue
+            seen.add(name)
+            out.append({"id": p.id, "name": name})
+    return out
+
+
+def top_patients(tg_id: int, visible_ids: set[int]) -> list[int]:
+    import db.session as dbs
+    from db.models import Report
+    with dbs.SessionLocal() as s:
+        rows = (s.query(Report.patient_id)
+                .filter(Report.submitted_by_user_id == tg_id, Report.patient_id.isnot(None),
+                        Report.created_at >= _since())
+                .all())
+    return [pid for pid in _top(r[0] for r in rows if r[0] in visible_ids)]
+
+
+# ── المستشفيات ────────────────────────────────────────────────────────────────
+def hospitals(tg_id: int) -> list[str]:
+    from bot.handlers.user.user_reports_add_new_system.hospital_handlers import get_hospitals_list
+    return get_hospitals_list(None, tg_id=tg_id)
+
+
+def top_hospitals(tg_id: int, all_names: list[str]) -> list[str]:
+    from bot.handlers.user.user_reports_add_new_system.hospital_handlers import (
+        personal_hospital_ranking,
+    )
+    by_key = {n.strip().lower(): n for n in all_names}
+    return [by_key[k] for k in personal_hospital_ranking(tg_id) if k in by_key][:TOP_N]
+
+
+# ── الأقسام ───────────────────────────────────────────────────────────────────
+def departments() -> list[dict]:
+    """[{name, main, subs}] بنفس ترتيب شاشة الأقسام الحالية.
+    main=True ⇒ قسم رئيسي له فروع (يُختار أحدها)."""
+    from bot.handlers.user.user_reports_add_new_system.department_handlers import (
+        _build_departments_keyboard,
+    )
+    from bot.handlers.user.user_reports_add_helpers import PREDEFINED_DEPARTMENTS
+    ctx = SimpleNamespace(user_data={})
+    _build_departments_keyboard(0, "", ctx)          # يبني القائمة المرتبة نفسها
+    ordered = ctx.user_data["report_tmp"]["departments_list"]
+    return [{"name": d, "main": d in PREDEFINED_DEPARTMENTS,
+             "subs": list(PREDEFINED_DEPARTMENTS.get(d, []))} for d in ordered]
+
+
+def top_departments(tg_id: int, hospital: str) -> list[str]:
+    import db.session as dbs
+    from db.models import Report
+    with dbs.SessionLocal() as s:
+        q = s.query(Report.department_name).filter(
+            Report.submitted_by_user_id == tg_id, Report.created_at >= _since())
+        if hospital:
+            q = q.filter(Report.hospital_name == hospital)
+        rows = q.all()
+    return _top((r[0] or "").strip() for r in rows)
+
+
+# ── الأطباء ───────────────────────────────────────────────────────────────────
+class _Sink:
+    async def reply_text(self, *a, **k):
+        return None
+
+
+async def doctors(hospital: str, department: str) -> list[str]:
+    """نفس بحث شاشة الأطباء (مرادفات الأقسام وتنويعات أسماء المستشفيات)."""
+    if not hospital or not department:
+        return []
+    from bot.handlers.user.user_reports_add_new_system.doctor_handlers import (
+        render_doctor_selection,
+    )
+    ctx = SimpleNamespace(user_data={"report_tmp": {"hospital_name": hospital,
+                                                    "department_name": department}})
+    try:
+        await render_doctor_selection(_Sink(), ctx)
+    except Exception:
+        logger.warning("miniapp doctors lookup failed", exc_info=True)
+    return list(ctx.user_data.get("report_tmp", {}).get("_doctors_list") or [])
+
+
+def top_doctors(tg_id: int, hospital: str, department: str) -> list[str]:
+    import db.session as dbs
+    from db.models import Report
+    with dbs.SessionLocal() as s:
+        q = s.query(Report.doctor_name).filter(
+            Report.submitted_by_user_id == tg_id, Report.created_at >= _since())
+        if hospital:
+            q = q.filter(Report.hospital_name == hospital)
+        if department:
+            q = q.filter(Report.department_name == department)
+        rows = q.all()
+    return _top((r[0] or "").strip() for r in rows)
+
+
+# ── المترجمون ────────────────────────────────────────────────────────────────
+def translators() -> list[str]:
+    """نفس ترتيب شاشة اختيار المترجم (الأكثر نشراً أولاً)."""
+    try:
+        from services.translators_service import get_translator_names_for_picker
+        names = get_translator_names_for_picker(None)
+        if names:
+            return list(names)
+    except Exception:
+        logger.debug("picker names failed", exc_info=True)
+    from bot.handlers.user.user_reports_add_new_system.flows.shared import load_translator_names
+    return list(load_translator_names() or [])
+
+
+def my_translator_name(tg_id: int) -> str:
+    try:
+        from services.translator_attendance import auto_name
+        return auto_name(tg_id) or ""
+    except Exception:
+        logger.debug("auto_name failed", exc_info=True)
+        return ""

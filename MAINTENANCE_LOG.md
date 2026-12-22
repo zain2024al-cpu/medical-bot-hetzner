@@ -9493,6 +9493,14 @@ Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic
 - **«🖨️ طباعة التقارير»:** اختيار المريض (patient_selector) فيه «🔍 بحث» أصلاً. أُضيف نوع `comp` لشرائح «📊 تقرير شامل» (مستشفيات/أقسام/أطباء/إجراءات) — يظهر عند تعدد الصفحات، والنتائج بأزرار `cr:{cb}:toggle:{i}` نفسها (✅/◻️ حسب الاختيار).
 - اختبار: `tests/test_admin_name_search.py`.
 
+### 188 — 📝 Mini App «بطاقة التقرير» (المرحلة 1، فرع `feature/miniapp-report-card` — لم يُنشر) — 2026-12-22
+- حزمة `miniapp/`: خادم aiohttp داخل حلقة البوت (`server.py`، يُشغَّل من app.py **فقط إذا ضُبط `MINIAPP_URL`** — الخادم الحالي لا يضبطه ⇒ صفر أثر)، تحقق initData بتوقيع HMAC (`auth.py`)، وصف النماذج (`forms.py`)، القوائم والأكثر استخداماً (`data.py`)، الإرسال (`submit.py`)، معالجات المحادثة group -8 (`handlers.py`)، والصفحة `static/index.html`.
+- **لا منطق حفظ/نشر مكرَّر:** `submit.py` يبني report_tmp بالمفاتيح نفسها التي تكتبها مسارات المحادثة ثم يستدعي `save_report_to_database` بـ context/query بديلين.
+- القوائم من المصادر نفسها: `report_flow_patient_visible`، `get_hospitals_list` (الترتيب الشخصي)، `_build_departments_keyboard` (الأقسام وفروعها)، `render_doctor_selection` (مرادفات الأقسام).
+- «✅ يوجد تقرير طبي» ⇒ مسودة في user_data، والبوت يجمع الصور في المحادثة ثم «✅ تم» ⇒ حفظ ونشر.
+- زر «📝 تقرير جديد (بطاقة)» للمختبِرين فقط (`MINIAPP_TESTERS`) — نص عادي يرد بزر inline (initData الموقَّع مضمون لأزرار inline).
+- المرحلة 1: استشارة جديدة، مراجعة دورية، تأجيل موعد، حجز موعد. معاينة: `scripts/miniapp_preview.py`. دليل التجربة: `miniapp/TESTING_AR.md`. اختبار: `tests/test_miniapp.py`.
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

@@ -170,6 +170,10 @@ def register_all_handlers(app):
     from bot.handlers.admin.admin_name_search import register as register_admin_name_search
     register_admin_name_search(app)
 
+    # 📝 Mini App (بطاقة التقرير) — /card ومرفقات «يوجد تقرير طبي» (group -8)
+    from miniapp.handlers import register as register_miniapp
+    register_miniapp(app)
+
     # 📋 ملخص الحالة
     from bot.handlers.user.user_case_summary import register as register_case_summary
     register_case_summary(app)

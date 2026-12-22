@@ -26,11 +26,25 @@ def admin_main_kb():
 
 
 
+def _with_miniapp_row(rows, tg_user_id=None):
+    """📝 زر «تقرير جديد (بطاقة)» للمختبِرين — يفتح الـ Mini App. بلا أثر
+    إطلاقاً ما لم يُضبط MINIAPP_URL (الخادم الحالي لا يضبطه)."""
+    try:
+        from miniapp.handlers import MENU_BUTTON, is_tester
+        if tg_user_id is None or not is_tester(tg_user_id):
+            return rows
+        # نص عادي (لا web_app): الرد بزر inline يفتح النموذج — initData الموقَّع
+        # مضمون لأزرار inline، بخلاف أزرار لوحة المفاتيح.
+        return [[MENU_BUTTON]] + [list(r) for r in rows]
+    except Exception:
+        return rows
+
+
 # ✅ لوحة المستخدم الرئيسية الثابتة — احتياطية عند عدم وجود سجلات وصول
 # This is the TRANSLATOR fallback keyboard only.
 # Healthcare buttons are NOT included here: they appear via dynamic_user_kb()
 # exclusively for users who have been granted the "healthcare" module.
-def user_main_kb():
+def user_main_kb(tg_user_id=None):
     keyboard = [
         ["📝 إضافة تقرير جديد"],
         ["🗑️ حذف التقارير", "📎 المرفقات الطبية"],
@@ -38,7 +52,7 @@ def user_main_kb():
         ["🗓️ الدوام", "🚀 ابدأ"],
     ]
     return ReplyKeyboardMarkup(
-        keyboard,
+        _with_miniapp_row(keyboard, tg_user_id),
         resize_keyboard=True,
         one_time_keyboard=False
     )
@@ -73,9 +87,10 @@ def dynamic_user_kb(tg_user_id: int) -> ReplyKeyboardMarkup:
                     rows.append(deduped)
 
         if not rows:
-            return user_main_kb()
+            return user_main_kb(tg_user_id)
 
-        return ReplyKeyboardMarkup(rows, resize_keyboard=True, one_time_keyboard=False)
+        return ReplyKeyboardMarkup(_with_miniapp_row(rows, tg_user_id),
+                                   resize_keyboard=True, one_time_keyboard=False)
     except Exception as exc:
         import logging
         logging.getLogger(__name__).error(

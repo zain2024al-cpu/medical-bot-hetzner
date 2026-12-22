@@ -1,0 +1,73 @@
+"""معاينة شكل نموذج الـ Mini App في المتصفح ببيانات وهمية — بلا بوت ولا قاعدة.
+
+    python scripts/miniapp_preview.py     ثم افتح http://127.0.0.1:8090/?demo=1
+
+الإرسال هنا لا يحفظ شيئاً: يعرض فقط ما كان سيُرسَل. للتجربة الحقيقية افتح
+النموذج من البوت التجريبي داخل تيليجرام.
+"""
+import json
+import sys
+from pathlib import Path
+
+from aiohttp import web
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from miniapp.forms import FormError, build_action_fields, build_gate_fields, public_schema  # noqa: E402
+
+DEPTS = [
+    {"name": "الجراحة", "main": True, "subs": ["الجراحة العامة", "جراحة العظام", "جراحة التجميل", "جراحة المسالك البولية"]},
+    {"name": "الباطنية", "main": True, "subs": ["أمراض القلب", "الكلى", "الجهاز الهضمي"]},
+    {"name": "الأورام", "main": False, "subs": []},
+    {"name": "الأذن والأنف والحنجرة", "main": False, "subs": []},
+]
+BOOT = {
+    "me": "ادريس",
+    "patients": [{"id": i, "name": n} for i, n in enumerate(
+        ["محمد أحمد علي", "سالم عبدالله", "فاطمة حسن", "علي ناصر", "خالد سعيد", "محمد صالح", "محمود يوسف", "أمل إبراهيم"], 1)],
+    "top_patients": [1, 2, 3, 4, 5],
+    "hospitals": ["Apollo Chennai", "MIOT Hospital", "Gleneagles", "Kauvery", "Fortis Malar", "Manipal Hospital, Old Airport Road"],
+    "top_hospitals": ["Apollo Chennai", "MIOT Hospital", "Gleneagles"],
+    "departments": DEPTS,
+    "translators": ["ادريس", "معتز", "هاشم", "مصطفى"],
+    "schema": public_schema(),
+}
+
+
+async def index(r):
+    return web.FileResponse(ROOT / "miniapp" / "static" / "index.html")
+
+
+async def boot(r):
+    return web.json_response(BOOT)
+
+
+async def dtop(r):
+    return web.json_response({"top": ["جراحة العظام", "أمراض القلب"] if r.query.get("hospital") else []})
+
+
+async def docs(r):
+    return web.json_response({"items": ["Dr. Kumar", "Dr. Rajesh", "Dr. Priya"], "top": ["Dr. Kumar"]})
+
+
+async def submit(r):
+    p = await r.json()
+    try:
+        out = build_action_fields(p.get("action"), p.get("values"))
+        g, wait = build_gate_fields(p.get("action"), p.get("gate"))
+    except FormError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    print("WOULD SAVE:", json.dumps({**p, "_mapped": {**out, **g}}, ensure_ascii=False, default=str))
+    return web.json_response({"ok": True, "report_id": 0, "awaiting_files": wait,
+                              "message": "معاينة فقط — لم يُحفظ شيء"})
+
+
+app = web.Application()
+app.router.add_get("/", index)
+app.router.add_get("/api/bootstrap", boot)
+app.router.add_get("/api/departments_top", dtop)
+app.router.add_get("/api/doctors", docs)
+app.router.add_post("/api/submit", submit)
+
+if __name__ == "__main__":
+    web.run_app(app, host="127.0.0.1", port=8090)

@@ -1,0 +1,133 @@
+"""خادم aiohttp للـ Mini App — يعمل داخل حلقة asyncio نفسها مع البوت.
+
+يُشغَّل من app.py فقط إذا ضُبط MINIAPP_URL. كل نقطة /api تتطلّب initData
+موقَّعاً من تيليجرام (miniapp/auth.py) لمستخدم معتمد ومُدرَج في المختبِرين.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+import time
+from pathlib import Path
+
+from aiohttp import web
+
+from miniapp import data as md
+from miniapp.auth import AuthError, validate_init_data
+from miniapp.forms import FormError, public_schema
+
+logger = logging.getLogger(__name__)
+
+STATIC = Path(__file__).parent / "static"
+_APP_KEY = web.AppKey("tg_application", object)
+_NONCE_TTL = 600
+_seen_nonces: dict[str, float] = {}
+_locks: dict[int, asyncio.Lock] = {}
+
+
+def _bot_token() -> str:
+    from config.settings import BOT_TOKEN
+    return BOT_TOKEN or ""
+
+
+def _user(request) -> int:
+    from bot.shared_auth import is_user_approved
+    from miniapp.handlers import is_tester
+    init = request.headers.get("X-Telegram-Init-Data", "")
+    try:
+        user = validate_init_data(init, _bot_token())
+    except AuthError as e:
+        raise web.HTTPUnauthorized(text=f"auth: {e}")
+    uid = int(user["id"])
+    if not is_user_approved(uid) or not is_tester(uid):
+        raise web.HTTPForbidden(text="not allowed")
+    return uid
+
+
+async def index(request):
+    resp = web.FileResponse(STATIC / "index.html")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+async def bootstrap(request):
+    uid = _user(request)
+    pts = md.patients()
+    ids = {p["id"] for p in pts}
+    hs = md.hospitals(uid)
+    return web.json_response({
+        "me": md.my_translator_name(uid),
+        "patients": pts,
+        "top_patients": md.top_patients(uid, ids),
+        "hospitals": hs,
+        "top_hospitals": md.top_hospitals(uid, hs),
+        "departments": md.departments(),
+        "translators": md.translators(),
+        "schema": public_schema(),
+    })
+
+
+async def departments_top(request):
+    uid = _user(request)
+    return web.json_response({"top": md.top_departments(uid, request.query.get("hospital", ""))})
+
+
+async def doctors(request):
+    uid = _user(request)
+    h, d = request.query.get("hospital", ""), request.query.get("department", "")
+    return web.json_response({"items": await md.doctors(h, d), "top": md.top_doctors(uid, h, d)})
+
+
+async def submit(request):
+    from miniapp.submit import submit as do_submit
+    uid = _user(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        raise web.HTTPBadRequest(text="bad json")
+    now = time.time()
+    for k, t in list(_seen_nonces.items()):
+        if now - t > _NONCE_TTL:
+            _seen_nonces.pop(k, None)
+    nonce = f"{uid}:{payload.get('nonce') or ''}"
+    if payload.get("nonce") and nonce in _seen_nonces:
+        return web.json_response({"ok": False, "error": "تم إرسال هذا التقرير مسبقاً"}, status=409)
+    lock = _locks.setdefault(uid, asyncio.Lock())
+    if lock.locked():
+        return web.json_response({"ok": False, "error": "جاري حفظ تقرير سابق…"}, status=429)
+    async with lock:
+        try:
+            result = await do_submit(request.app[_APP_KEY], uid, payload)
+        except FormError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        except Exception:
+            logger.exception("[miniapp] submit failed uid=%s", uid)
+            return web.json_response({"ok": False, "error": "خطأ غير متوقع أثناء الحفظ"}, status=500)
+        if payload.get("nonce"):
+            _seen_nonces[nonce] = now
+    return web.json_response(result, status=200 if result.get("ok") else 500)
+
+
+def build_app(tg_application) -> web.Application:
+    app = web.Application(client_max_size=256 * 1024)
+    app[_APP_KEY] = tg_application
+    app.router.add_get("/", index)
+    app.router.add_get("/api/bootstrap", bootstrap)
+    app.router.add_get("/api/departments_top", departments_top)
+    app.router.add_get("/api/doctors", doctors)
+    app.router.add_post("/api/submit", submit)
+    return app
+
+
+async def start(tg_application) -> web.AppRunner | None:
+    from miniapp.handlers import miniapp_url
+    if not miniapp_url():
+        return None
+    port = int(os.getenv("MINIAPP_PORT", "8080"))
+    host = os.getenv("MINIAPP_HOST", "127.0.0.1")
+    runner = web.AppRunner(build_app(tg_application))
+    await runner.setup()
+    await web.TCPSite(runner, host, port).start()
+    logger.info("[miniapp] serving on http://%s:%s  public=%s", host, port, miniapp_url())
+    return runner

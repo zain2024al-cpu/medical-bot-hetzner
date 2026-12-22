@@ -458,6 +458,13 @@ async def main():
         drop_pending_updates=True,
         allowed_updates=["message", "callback_query", "inline_query", "chosen_inline_result", "edited_message"]
     )
+    # 📝 Mini App (بطاقة التقرير) — يعمل فقط إذا ضُبط MINIAPP_URL في config.env
+    try:
+        from miniapp.server import start as start_miniapp
+        await start_miniapp(app)
+    except Exception as miniapp_err:
+        logger.error(f"❌ Mini App server failed to start: {miniapp_err}", exc_info=True)
+
     logger.info("=" * 50)
     logger.info("Bot is running!")
     logger.info(f"Bot: @med_reports_bot")

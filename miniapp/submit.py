@@ -1,0 +1,120 @@
+"""استقبال تقرير الـ Mini App ⇒ report_tmp ⇒ save_report_to_database نفسها.
+
+لا منطق حفظ أو نشر هنا: نبني report_tmp بالمفاتيح نفسها التي تكتبها مسارات
+المحادثة، ثم نستدعي دالة الحفظ الحالية بكائنَي context/query بديلين يحوّلان
+رسائلها (نجاح/خطأ) إلى محادثة المترجم الخاصة.
+
+«✅ يوجد تقرير طبي» ⇒ تُحفظ المسودة، ويطلب البوت في المحادثة إرسال الصور
+ثم «✅ تم» (انظر handlers.py) — وعندها فقط يُحفظ ويُنشر.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import time
+from types import SimpleNamespace
+
+from miniapp import data as md
+from miniapp.forms import FormError, build_action_fields, build_gate_fields
+
+logger = logging.getLogger(__name__)
+
+DRAFT_KEY = "_miniapp_draft"
+DRAFT_TTL = 2 * 3600
+
+
+def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
+    """(report_tmp، هل ينتظر مرفقات؟) أو FormError."""
+    payload = payload or {}
+    action = str(payload.get("action") or "")
+    p = payload.get("patient") or {}
+    try:
+        pid = int(p.get("id"))
+    except (TypeError, ValueError):
+        raise FormError("اختر المريض من القائمة")
+    visible = {x["id"]: x["name"] for x in md.patients()}
+    if pid not in visible:
+        raise FormError("المريض غير موجود أو غير متاح")
+
+    def req(key, label):
+        v = str(payload.get(key) or "").strip()
+        if not v:
+            raise FormError(f"اختر {label}")
+        return v[:300]
+
+    tmp = {
+        "patient_id": pid,
+        "patient_name": visible[pid],
+        "hospital_name": req("hospital", "المستشفى"),
+        "department_name": req("department", "القسم"),
+        "doctor_name": req("doctor", "الطبيب"),
+        "_source": "miniapp",
+    }
+    tmp.update(build_action_fields(action, payload.get("values") or {}))
+    gate, wants_files = build_gate_fields(action, payload.get("gate"))
+    tmp.update(gate)
+
+    name = str(payload.get("translator") or "").strip() or md.my_translator_name(tg_id)
+    if name:
+        tmp["translator_name"] = name
+        try:
+            from services.translators_service import get_translator_by_name
+            info = get_translator_by_name(name)
+            if info and info.get("id"):
+                tmp["translator_id"] = info["id"]
+        except Exception:
+            logger.debug("translator id lookup failed", exc_info=True)
+    return tmp, wants_files
+
+
+class _Msg:
+    def __init__(self, bot, chat_id, out):
+        self._bot, self.chat_id, self._out = bot, chat_id, out
+
+    async def reply_text(self, text, **kw):
+        self._out.append(text)
+        try:
+            return await self._bot.send_message(self.chat_id, text, **kw)
+        except Exception:
+            kw.pop("parse_mode", None)
+            return await self._bot.send_message(self.chat_id, text.replace("**", ""), **kw)
+
+
+class _Query:
+    """بديل CallbackQuery: كل ما تعرضه دالة الحفظ يصل كرسالة جديدة للمترجم."""
+
+    def __init__(self, bot, tg_id, out):
+        self.from_user = SimpleNamespace(id=tg_id)
+        self.message = _Msg(bot, tg_id, out)
+
+    async def edit_message_text(self, text, **kw):
+        return await self.message.reply_text(text, **kw)
+
+    async def answer(self, *a, **k):
+        return None
+
+
+async def save(bot, tg_id: int, report_tmp: dict) -> dict:
+    """يحفظ وينشر عبر save_report_to_database ⇒ {ok, report_id, message}."""
+    from bot.handlers.user.user_reports_add_new_system.flows.shared import (
+        save_report_to_database,
+    )
+    out: list[str] = []
+    ctx = SimpleNamespace(user_data={"report_tmp": dict(report_tmp), "_user_id": tg_id},
+                          bot=bot)
+    await save_report_to_database(_Query(bot, tg_id, out), ctx, report_tmp["current_flow"])
+    text = out[-1] if out else ""
+    m = re.search(r"رقم التقرير:\s*(\d+)", text)
+    return {"ok": bool(m), "report_id": int(m.group(1)) if m else None,
+            "message": text.replace("**", "")}
+
+
+async def submit(application, tg_id: int, payload: dict) -> dict:
+    report_tmp, wants_files = build_report_tmp(payload, tg_id)
+    if wants_files:
+        from miniapp.handlers import ask_for_attachments
+        application.user_data[tg_id][DRAFT_KEY] = {"tmp": report_tmp, "ts": time.time()}
+        await ask_for_attachments(application.bot, tg_id)
+        return {"ok": True, "awaiting_files": True,
+                "message": "أرسل صور التقرير الطبي في محادثة البوت ثم اضغط «✅ تم»."}
+    return await save(application.bot, tg_id, report_tmp)
