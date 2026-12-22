@@ -62,12 +62,25 @@ async def submit(r):
                               "message": "معاينة فقط — لم يُحفظ شيء"})
 
 
-app = web.Application()
+async def upload(r):
+    import asyncio, uuid
+    part = await (await r.multipart()).next()
+    size = len(await part.read())
+    await asyncio.sleep(0.8)
+    ct = part.headers.get("Content-Type", "")
+    kind = "photo" if ct.startswith("image/") else "video" if ct.startswith("video/") else "document"
+    print("WOULD UPLOAD:", part.filename, size, "bytes", flush=True)
+    return web.json_response({"ok": True, "file": {"type": kind, "file_id": "demo-" + uuid.uuid4().hex[:8],
+                                                   "file_name": part.filename}})
+
+
+app = web.Application(client_max_size=25 * 1024 * 1024)
 app.router.add_get("/", index)
 app.router.add_get("/api/bootstrap", boot)
 app.router.add_get("/api/departments_top", dtop)
 app.router.add_get("/api/doctors", docs)
 app.router.add_post("/api/submit", submit)
+app.router.add_post("/api/upload", upload)
 
 if __name__ == "__main__":
     web.run_app(app, host="127.0.0.1", port=8090)

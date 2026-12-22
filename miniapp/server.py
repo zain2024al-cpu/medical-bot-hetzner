@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 _APP_KEY = web.AppKey("tg_application", object)
 _NONCE_TTL = 600
+MAX_UPLOAD = 20 * 1024 * 1024          # حد رفع البوت للمستندات/الصور عملياً
+MAX_FILES = 15
 _seen_nonces: dict[str, float] = {}
 _locks: dict[int, asyncio.Lock] = {}
 
@@ -79,6 +81,68 @@ async def doctors(request):
     return web.json_response({"items": await md.doctors(h, d), "top": md.top_doctors(uid, h, d)})
 
 
+def _kind(content_type: str, filename: str) -> str:
+    ct = (content_type or "").lower()
+    name = (filename or "").lower()
+    if ct.startswith("image/") and not name.endswith((".heic", ".heif", ".tif", ".tiff")):
+        return "photo"
+    if ct.startswith("video/"):
+        return "video"
+    return "document"
+
+
+async def upload(request):
+    """يرفع ملفاً واحداً إلى تيليجرام ويعيد file_id — نفس شكل مرفقات المحادثة.
+
+    الملف يُرسَل لمحادثة المترجم الخاصة بصمت ثم تُحذف الرسالة فوراً: file_id
+    يبقى صالحاً، ولا يبقى أثر في المحادثة. لا يُخزَّن أي ملف على الخادم."""
+    from io import BytesIO
+    from miniapp.submit import remember_upload
+    uid = _user(request)
+    reader = await request.multipart()
+    part = await reader.next()
+    if part is None or part.name != "file":
+        raise web.HTTPBadRequest(text="no file")
+    filename = part.filename or "file"
+    buf = BytesIO()
+    while True:
+        chunk = await part.read_chunk(256 * 1024)
+        if not chunk:
+            break
+        buf.write(chunk)
+        if buf.tell() > MAX_UPLOAD:
+            return web.json_response({"ok": False, "error": "الملف أكبر من 20 ميغابايت"}, status=413)
+    if not buf.tell():
+        return web.json_response({"ok": False, "error": "ملف فارغ"}, status=400)
+    buf.seek(0)
+    kind = _kind(part.headers.get("Content-Type", ""), filename)
+    bot = request.app[_APP_KEY].bot
+    try:
+        from telegram import InputFile
+        f = InputFile(buf, filename=filename)
+        if kind == "photo":
+            msg = await bot.send_photo(uid, f, disable_notification=True)
+            file_id = msg.photo[-1].file_id
+        elif kind == "video":
+            msg = await bot.send_video(uid, f, disable_notification=True)
+            file_id = msg.video.file_id
+        else:
+            msg = await bot.send_document(uid, f, disable_notification=True)
+            file_id = msg.document.file_id
+    except Exception:
+        logger.exception("[miniapp] upload failed uid=%s", uid)
+        return web.json_response({"ok": False, "error": "تعذّر رفع الملف، حاول مرة أخرى"}, status=502)
+    try:
+        await bot.delete_message(uid, msg.message_id)
+    except Exception:
+        logger.debug("delete upload message failed", exc_info=True)
+    info = {"type": kind, "file_id": file_id}
+    if kind == "document":
+        info["file_name"] = filename
+    remember_upload(uid, info)
+    return web.json_response({"ok": True, "file": info})
+
+
 async def submit(request):
     from miniapp.submit import submit as do_submit
     uid = _user(request)
@@ -110,13 +174,14 @@ async def submit(request):
 
 
 def build_app(tg_application) -> web.Application:
-    app = web.Application(client_max_size=256 * 1024)
+    app = web.Application(client_max_size=MAX_UPLOAD + 1024 * 1024)
     app[_APP_KEY] = tg_application
     app.router.add_get("/", index)
     app.router.add_get("/api/bootstrap", bootstrap)
     app.router.add_get("/api/departments_top", departments_top)
     app.router.add_get("/api/doctors", doctors)
     app.router.add_post("/api/submit", submit)
+    app.router.add_post("/api/upload", upload)
     return app
 
 

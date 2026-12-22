@@ -234,3 +234,63 @@ def test_keyboard_button_only_for_testers(monkeypatch):
     monkeypatch.setenv("MINIAPP_TESTERS", str(UID))
     assert texts(user_main_kb(UID))[0] == "📝 تقرير جديد (بطاقة)"
     assert "📝 تقرير جديد (بطاقة)" not in texts(user_main_kb(999))
+
+
+# ── رفع ملفات التقرير الطبي من النموذج مباشرة ────────────────────────────────
+class UploadBot(FakeBot):
+    def __init__(self):
+        super().__init__()
+        self.deleted = []
+
+    async def send_photo(self, chat_id, photo, **kw):
+        return SimpleNamespace(message_id=7, photo=[SimpleNamespace(file_id="s"), SimpleNamespace(file_id="PH1")])
+
+    async def send_document(self, chat_id, document, **kw):
+        return SimpleNamespace(message_id=8, document=SimpleNamespace(file_id="DOC1"))
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append(message_id)
+
+
+def test_upload_then_submit_attaches_files(env, monkeypatch):
+    from aiohttp import FormData
+    from aiohttp.test_utils import TestClient, TestServer
+    from miniapp import server, submit as sm
+    monkeypatch.setattr(server, "_bot_token", lambda: TOKEN)
+    sm._uploads.clear()
+    bot = UploadBot()
+    tg_app = SimpleNamespace(bot=bot, user_data={UID: {}})
+
+    async def run():
+        client = TestClient(TestServer(server.build_app(tg_app)))
+        await client.start_server()
+        h = {"X-Telegram-Init-Data": _init()}
+        try:
+            fd = FormData(); fd.add_field("file", b"\xff\xd8jpeg", filename="r.jpg", content_type="image/jpeg")
+            r = await client.post("/api/upload", data=fd, headers=h)
+            assert r.status == 200 and (await r.json())["file"] == {"type": "photo", "file_id": "PH1"}
+            fd = FormData(); fd.add_field("file", b"%PDF-1", filename="lab.pdf", content_type="application/pdf")
+            r = await client.post("/api/upload", data=fd, headers=h)
+            assert (await r.json())["file"] == {"type": "document", "file_id": "DOC1", "file_name": "lab.pdf"}
+            assert bot.deleted == [7, 8]                       # لا أثر في محادثة المترجم
+            fd = FormData(); fd.add_field("file", b"x", filename="r.jpg", content_type="image/jpeg")
+            assert (await client.post("/api/upload", data=fd)).status == 401
+        finally:
+            await client.close()
+    asyncio.run(run())
+
+    # file_id غريب لم يرفعه هذا المستخدم يُتجاهَل
+    r = asyncio.run(sm.submit(tg_app, UID, _payload(gate={"choice": "yes", "files": ["PH1", "FORGED", "DOC1"]})))
+    assert r["ok"] and not r.get("awaiting_files")
+    assert env.sent[0]["medical_attachments"] == [{"type": "photo", "file_id": "PH1"},
+                                                  {"type": "document", "file_id": "DOC1", "file_name": "lab.pdf"}]
+    with env.SL() as s:
+        assert s.get(Report, r["report_id"]).has_paper_report == 1
+
+
+def test_forged_file_ids_only_falls_back_to_chat(env):
+    from miniapp import submit as sm
+    sm._uploads.clear()
+    app = SimpleNamespace(bot=FakeBot(), user_data={UID: {}})
+    r = asyncio.run(sm.submit(app, UID, _payload(gate={"choice": "yes", "files": ["FORGED"]})))
+    assert r["awaiting_files"] and not env.sent

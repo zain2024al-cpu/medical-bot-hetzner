@@ -21,6 +21,32 @@ logger = logging.getLogger(__name__)
 
 DRAFT_KEY = "_miniapp_draft"
 DRAFT_TTL = 2 * 3600
+UPLOAD_TTL = 6 * 3600
+
+# file_id التي رفعها كل مترجم فعلاً عبر /api/upload — لا يُقبل في الإرسال إلا
+# منها (لا يمكن حقن file_id لملف لم يرفعه هذا المستخدم).
+_uploads: dict[int, dict[str, tuple[dict, float]]] = {}
+
+
+def remember_upload(tg_id: int, info: dict) -> None:
+    now = time.time()
+    mine = _uploads.setdefault(tg_id, {})
+    for k, (_, t) in list(mine.items()):
+        if now - t > UPLOAD_TTL:
+            mine.pop(k, None)
+    mine[info["file_id"]] = (dict(info), now)
+
+
+def take_uploads(tg_id: int, file_ids) -> list[dict]:
+    """المرفقات بالترتيب المطلوب، فقط مما رفعه هذا المستخدم."""
+    mine = _uploads.get(tg_id, {})
+    out, seen = [], set()
+    for fid in file_ids or []:
+        fid = str(fid)
+        if fid in mine and fid not in seen:
+            seen.add(fid)
+            out.append(dict(mine[fid][0]))
+    return out
 
 
 def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
@@ -53,6 +79,12 @@ def build_report_tmp(payload: dict, tg_id: int) -> tuple[dict, bool]:
     tmp.update(build_action_fields(action, payload.get("values") or {}))
     gate, wants_files = build_gate_fields(action, payload.get("gate"))
     tmp.update(gate)
+    if wants_files:
+        files = take_uploads(tg_id, (payload.get("gate") or {}).get("files"))
+        if files:          # رُفعت من النموذج نفسه ⇒ لا حاجة لطلبها في المحادثة
+            tmp["_medical_attachments"] = files
+            tmp["_medical_report_step_done"] = True
+            wants_files = False
 
     name = str(payload.get("translator") or "").strip() or md.my_translator_name(tg_id)
     if name:
