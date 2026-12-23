@@ -2562,7 +2562,8 @@ async def save_report_to_database(query, context, flow_type):
                 'user_id': user_id,  # إضافة معرف المستخدم
                 'translator_id': data.get("translator_id"),  # إضافة معرف المترجم أيضاً
                 'medical_attachments': data.get("_medical_attachments", []),
-                'no_report_reason': data.get("no_paper_report_reason", ""),
+                'no_paper_report_reason': new_report.no_paper_report_reason or "",
+                'has_paper_report': new_report.has_paper_report,
                 '_medical_report_step_done': data.get("_medical_report_step_done"),
                 # ✅ علامة الحالة "🟡 لم يجهز بعد" — تُستخدم في بناء سطر حالة
                 # التقرير الطبي داخل بطاقة المجموعة (_build_medical_report_status).
