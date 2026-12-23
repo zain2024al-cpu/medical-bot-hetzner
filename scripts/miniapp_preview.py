@@ -45,6 +45,30 @@ async def index(r):
     return resp
 
 
+ATT = {"name": "ادريس", "day": "2026-12-24", "day_label": "الخميس 24-12-2026", "kind": None, "reports": 0, "locked": False,
+       "leave": {"min": "2026-12-17", "max": "2027-03-24", "max_days": 30, "max_files": 5}}
+
+
+async def att_page(r):
+    from miniapp.server import page
+    return page("attendance.html")
+
+
+async def att(r):
+    return web.json_response(ATT)
+
+
+async def att_mark(r):
+    p = await r.json()
+    ATT["kind"] = None if p.get("on") is False else p["kind"]
+    return web.json_response({"ok": True, "state": ATT})
+
+
+async def att_leave(r):
+    print("WOULD REQUEST LEAVE:", json.dumps(await r.json(), ensure_ascii=False), flush=True)
+    return web.json_response({"ok": True, "id": 12, "notified": True})
+
+
 async def boot(r):
     return web.json_response(BOOT)
 
@@ -118,6 +142,10 @@ async def upload(r):
 
 app = web.Application(client_max_size=25 * 1024 * 1024)
 app.router.add_get("/", index)
+app.router.add_get("/attendance", att_page)
+app.router.add_get("/api/attendance", att)
+app.router.add_post("/api/attendance/mark", att_mark)
+app.router.add_post("/api/attendance/leave", att_leave)
 app.router.add_get("/api/bootstrap", boot)
 app.router.add_get("/api/departments_top", dtop)
 app.router.add_get("/api/doctors", docs)

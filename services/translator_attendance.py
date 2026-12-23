@@ -2,6 +2,8 @@
 
 حالات اليوم لكل مترجم:
   ✅ عمل     — أنزل تقريراً واحداً على الأقل ذلك اليوم (تُستنتج تلقائياً، لا زر).
+  🟢 حضور    — نزل الدوام وسجّل حضوره ولم يُنزل تقريراً بعد. للعلم فقط: لا يغني عن التقرير
+              في التقييم (يوم مضى بحضور بلا تقرير يبقى غياباً فيه).
   🚑 طوارئ   — لم ينزل المستشفيات لعدم وجود مرضى، وبقي جاهزاً للطوارئ (يسجّلها بنفسه).
   🌴 إجازة   — بطلب مسبَّب يعتمده الأدمن.
   ❌ غياب    — يوم عمل بلا تقرير ولا طوارئ ولا إجازة معتمدة (يُحسب تلقائياً).
@@ -37,8 +39,8 @@ def weekly_off_days() -> set[int]:
 EMERGENCY_BACKDATE_DAYS = 1          # اليوم + أمس فقط
 MAX_LEAVE_DAYS = 30
 
-KIND_ICON = {"work": "✅", "emergency": "🚑", "leave": "🌴", "absent": "❌", "off": "💤", "none": "⏳"}
-KIND_LABEL = {"work": "عمل", "emergency": "طوارئ فقط", "leave": "إجازة", "absent": "غياب",
+KIND_ICON = {"work": "✅", "present": "🟢", "emergency": "🚑", "leave": "🌴", "absent": "❌", "off": "💤", "none": "⏳"}
+KIND_LABEL = {"work": "عمل", "present": "حضور بلا تقرير", "emergency": "طوارئ فقط", "leave": "إجازة", "absent": "غياب",
               "off": "عطلة أسبوعية", "none": "لم تُسجَّل بعد"}
 STATUS_LABEL = {"pending": "⏳ بانتظار الأدمن", "approved": "✅ معتمدة",
                 "rejected": "❌ مرفوضة", "cancelled": "↩️ ملغاة"}
@@ -166,8 +168,16 @@ def recorded_kind(tg_id: int, day: date) -> str | None:
         return row.kind if row else None
 
 
+def recorded_mark(tg_id: int, day: date) -> tuple[str | None, bool]:
+    """(الحالة المسجّلة، هل سجّلها المترجم بنفسه)."""
+    from db.models import TranslatorDayStatus
+    with _SL()() as s:
+        row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
+        return (row.kind, bool(row.by_self)) if row else (None, False)
+
+
 def day_status(tg_id: int, day: date) -> str:
-    """work | leave | emergency | off | none (اليوم/المستقبل) | absent (يوم مضى)."""
+    """work | present | leave | emergency | off | none (اليوم/المستقبل) | absent (يوم مضى)."""
     if reports_count_on(tg_id, day):
         return "work"
     kind = recorded_kind(tg_id, day)
@@ -184,10 +194,10 @@ def can_mark_emergency(day: date) -> bool:
 
 
 def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
-    """يسجّل المترجم يومه «emergency» (طوارئ فقط) أو «absent» (غائب).
-    ok | has_reports | has_leave | not_allowed — والتبديل بينهما مسموح."""
+    """يسجّل المترجم يومه بنفسه: present | emergency | absent، والتبديل بينها مسموح.
+    ok | has_reports | has_leave | not_allowed | is_absent (غياب سجّلته الإدارة)."""
     from db.models import TranslatorDayStatus
-    assert kind in ("emergency", "absent")
+    assert kind in ("present", "emergency", "absent")
     if not can_mark_emergency(day):
         return "not_allowed"
     if reports_count_on(tg_id, day):
@@ -196,12 +206,12 @@ def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
         row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
         if row and row.kind == "leave":
             return "has_leave"
-        if row and row.kind == "absent" and kind == "emergency":
+        if row and row.kind == "absent" and not row.by_self:
             return "is_absent"          # غياب سجّلته الإدارة — لا يغيّره المترجم
         if row:
-            row.kind = kind
+            row.kind, row.by_self = kind, 1
         else:
-            s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name, day=day, kind=kind))
+            s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name, day=day, kind=kind, by_self=1))
         s.commit()
     return "ok"
 
@@ -219,7 +229,10 @@ def clear_day_mark(tg_id: int, day: date, kind: str) -> bool:
     if not can_mark_emergency(day):
         return False
     with _SL()() as s:
-        n = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day, kind=kind).delete()
+        q = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day, kind=kind)
+        if kind == "absent":                # غياب الإدارة لا يلغيه المترجم
+            q = q.filter_by(by_self=1)
+        n = q.delete()
         s.commit()
     return bool(n)
 
@@ -241,7 +254,7 @@ def admin_set_absent(tg_id: int, name: str | None, day: date) -> str:
         if row and row.kind == "leave":
             return "has_leave"
         if row:
-            row.kind = "absent"
+            row.kind, row.by_self = "absent", None
         else:
             s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name or linked_name(tg_id),
                                       day=day, kind="absent"))
@@ -348,7 +361,7 @@ def decide_request(req_id: int, approve: bool, admin_id: int, admin_name: str) -
             while d <= r.end_day:
                 row = s.query(TranslatorDayStatus).filter_by(tg_user_id=r.tg_user_id, day=d).first()
                 if row:                       # الإجازة المعتمدة تتقدّم على «طوارئ»
-                    row.kind, row.leave_request_id = "leave", r.id
+                    row.kind, row.leave_request_id, row.by_self = "leave", r.id, None
                 else:
                     s.add(TranslatorDayStatus(tg_user_id=r.tg_user_id, translator_name=r.translator_name,
                                               day=d, kind="leave", leave_request_id=r.id))
@@ -443,8 +456,8 @@ def summarize(start: date, end: date, names: list[str] | None = None) -> dict[st
     out = {}
     for k in keys:
         w = work.get(k, set())
-        # «غائب» المصرَّح به ذاتياً يبقى غياباً — لا يُعذر اليوم كالطوارئ/الإجازة
-        m = {d: kind for d, kind in marks.get(k, {}).items() if d not in w and kind != "absent"}
+        # «غائب» المصرَّح به يبقى غياباً، و«حضور» لا يغني عن التقرير — لا يُعذر اليوم كالطوارئ/الإجازة
+        m = {d: kind for d, kind in marks.get(k, {}).items() if d not in w and kind not in ("absent", "present")}
         leave = {d for d, kind in m.items() if kind == "leave"}
         emer = {d for d, kind in m.items() if kind == "emergency"}
         begin = max(start, first.get(k, start))
@@ -482,8 +495,10 @@ def daily_board(day: date) -> list[dict]:
                                      & (Report.created_at < hi))).all()):
             if _report_day(r, c) == day:
                 rep[uid] = rep.get(uid, 0) + 1
-        kinds = {uid: k for uid, k in s.query(TranslatorDayStatus.tg_user_id, TranslatorDayStatus.kind)
-                 .filter(TranslatorDayStatus.day == day).all()}
+        rows = (s.query(TranslatorDayStatus.tg_user_id, TranslatorDayStatus.kind, TranslatorDayStatus.by_self)
+                .filter(TranslatorDayStatus.day == day).all())
+        kinds = {uid: k for uid, k, _ in rows}
+        own = {uid for uid, _, mine in rows if mine}
         from db.models import TranslatorAttendanceLink
         links = {l.tg_user_id: l.translator_name for l in s.query(TranslatorAttendanceLink).all()}
     from bot.shared_auth import is_admin
@@ -500,7 +515,8 @@ def daily_board(day: date) -> list[dict]:
         else:
             kind = "absent" if day < today_ist() else "none"
         board.append({"tg_user_id": uid, "name": links.get(uid) or full or str(uid),
-                      "kind": kind, "reports": rep.get(uid, 0)})
-    order = {"work": 0, "emergency": 1, "leave": 2, "none": 3, "absent": 4, "off": 5}
+                      "kind": kind, "reports": rep.get(uid, 0),
+                      "by_self": uid in own and kind == kinds.get(uid)})
+    order = {"work": 0, "present": 1, "emergency": 2, "leave": 3, "none": 4, "absent": 5, "off": 6}
     board.sort(key=lambda b: (order.get(b["kind"], 9), b["name"]))
     return board

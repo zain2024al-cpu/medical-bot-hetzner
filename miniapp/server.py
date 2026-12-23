@@ -50,11 +50,56 @@ def _user(request) -> int:
     return uid
 
 
-async def index(request):
-    resp = web.Response(text=(STATIC / "index.html").read_text(encoding="utf-8"),
-                        content_type="text/html")
+def page(name: str) -> web.Response:
+    """صفحة من static. بطاقة الدوام تأخذ تنسيق بطاقة التقرير نفسه (مصدر واحد للألوان والشكل)."""
+    html = (STATIC / name).read_text(encoding="utf-8")
+    if name != "index.html":
+        main = (STATIC / "index.html").read_text(encoding="utf-8")
+        html = html.replace("/*@shared*/", main.split("<style>", 1)[1].split("</style>", 1)[0])
+    resp = web.Response(text=html, content_type="text/html")
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+async def index(request):
+    return page("index.html")
+
+
+async def attendance_page(request):
+    return page("attendance.html")
+
+
+async def attendance(request):
+    from miniapp.attendance import state
+    return web.json_response(state(_user(request)))
+
+
+async def _attendance_post(request, action):
+    uid = _user(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        raise web.HTTPBadRequest(text="bad json")
+    if not isinstance(payload, dict):
+        raise web.HTTPBadRequest(text="bad json")
+    async with _locks.setdefault(uid, asyncio.Lock()):         # ضغطتان سريعتان ⇒ واحدة بعد الأخرى
+        try:
+            return web.json_response(await action(request.app[_APP_KEY].bot, uid, payload))
+        except FormError as e:
+            return web.json_response({"ok": False, "error": str(e)}, status=400)
+        except Exception:
+            logger.exception("[miniapp] attendance failed uid=%s", uid)
+            return web.json_response({"ok": False, "error": "خطأ غير متوقع أثناء الحفظ"}, status=500)
+
+
+async def attendance_mark(request):
+    from miniapp.attendance import mark
+    return await _attendance_post(request, mark)
+
+
+async def attendance_leave(request):
+    from miniapp.attendance import request_leave
+    return await _attendance_post(request, request_leave)
 
 
 async def bootstrap(request):
@@ -232,6 +277,10 @@ def build_app(tg_application) -> web.Application:
     app = web.Application(client_max_size=MAX_UPLOAD + 1024 * 1024, middlewares=[_compress])
     app[_APP_KEY] = tg_application
     app.router.add_get("/", index)
+    app.router.add_get("/attendance", attendance_page)
+    app.router.add_get("/api/attendance", attendance)
+    app.router.add_post("/api/attendance/mark", attendance_mark)
+    app.router.add_post("/api/attendance/leave", attendance_leave)
     app.router.add_get("/api/bootstrap", bootstrap)
     app.router.add_get("/api/departments_top", departments_top)
     app.router.add_get("/api/doctors", doctors)

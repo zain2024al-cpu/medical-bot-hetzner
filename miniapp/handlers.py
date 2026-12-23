@@ -2,6 +2,7 @@
 
 • زر «تقرير جديد (بطاقة)» في لوحة المفاتيح — يفتح البطاقة مباشرة (للمختبِرين).
 • /card أو كتابة «تقرير جديد» — رد فيه زر يفتحها (البوت لا يستطيع فتحها وحده).
+• زر «🗓️ الدوام» في لوحة المفاتيح — يفتح بطاقة الدوام (للمختبِرين).
 • زر التقرير في قائمة «تعديل التقارير» يفتحه في البطاقة نفسها.
 """
 from __future__ import annotations
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 GROUP = -8
 MENU_BUTTON = "📝 تقرير جديد (بطاقة)"
+ATTENDANCE_BUTTON = "🗓️ الدوام"
 
 
 def miniapp_url() -> str:
@@ -62,9 +64,17 @@ def edit_button(report, tg_id: int, title: str) -> InlineKeyboardButton | None:
 def card_keyboard_button(tg_id: int) -> KeyboardButton:
     """زر لوحة المفاتيح الذي يفتح البطاقة مباشرة. هوية المترجم في مفتاح موقَّع
     داخل الرابط، لأن تيليجرام لا يرسل initData من هذا النوع من الأزرار."""
+    return _keyed_button(MENU_BUTTON, "/", tg_id)
+
+
+def attendance_keyboard_button(tg_id: int) -> KeyboardButton:
+    return _keyed_button(ATTENDANCE_BUTTON, "/attendance", tg_id)
+
+
+def _keyed_button(text: str, path: str, tg_id: int) -> KeyboardButton:
     from config.settings import BOT_TOKEN
     key = make_card_key(tg_id, BOT_TOKEN)
-    return KeyboardButton(MENU_BUTTON, web_app=WebAppInfo(url=f"{miniapp_url()}/?k={key}"))
+    return KeyboardButton(text, web_app=WebAppInfo(url=f"{miniapp_url()}{path}?k={key}"))
 
 
 async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -80,7 +90,22 @@ async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
     raise ApplicationHandlerStop
 
 
+async def on_attendance(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """زر «الدوام» النصّي القديم على هاتف لم تُحدَّث لوحته ⇒ زر يفتح البطاقة."""
+    if not is_tester(update.effective_user.id):
+        return
+    await update.message.reply_text(
+        "🗓️ *الدوام*\n\nاضغط الزر لفتح البطاقة:",
+        reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(
+            "🗓️ فتح بطاقة الدوام", web_app=WebAppInfo(url=miniapp_url() + "/attendance"))]]),
+        parse_mode="Markdown",
+    )
+    raise ApplicationHandlerStop
+
+
 def register(app) -> None:
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Text([ATTENDANCE_BUTTON, "الدوام"]),
+                                   on_attendance), group=GROUP)
     app.add_handler(CommandHandler("card", on_card, filters=filters.ChatType.PRIVATE), group=GROUP)
     app.add_handler(MessageHandler(filters.ChatType.PRIVATE & filters.Text([MENU_BUTTON, "تقرير جديد"]), on_card),
                     group=GROUP)

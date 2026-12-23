@@ -3,7 +3,7 @@
 • إشعار فوري لكل أدمن عند طلب إجازة جديد + أزرار ✅ اعتماد / ❌ رفض.
 • لوحة يومية (من قائمة «📊 التقييم»): حالة كل مترجم ليوم، مع التنقل بين الأيام.
 • الطلبات المعلّقة، والإجازات الجارية/القادمة مع إمكانية إلغاء المعتمدة.
-• ❌ تسجيل الغياب/إلغاؤه — من الأدمن فقط (لا زر غياب عند المترجم).
+• ❌ تسجيل الغياب/إلغاؤه. غياب الإدارة لا يلغيه المترجم، وغياب يسجّله المترجم من بطاقة الدوام يُبلَّغ به الأدمن.
 """
 from __future__ import annotations
 
@@ -72,6 +72,18 @@ async def notify_admins_new_request(bot, req_id: int) -> int:
     return sent
 
 
+async def notify_admins_self_absence(bot, name: str, day, recorded: bool) -> None:
+    """المترجم سجّل غيابه (أو ألغاه) من بطاقة الدوام ⇒ إشعار للعلم بلا أزرار."""
+    from config.settings import ADMIN_IDS
+    text = (f"❌ *غياب* — سجّله المترجم بنفسه\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}" if recorded else
+            f"↩️ ألغى المترجم غيابه\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}")
+    for admin_id in ADMIN_IDS or []:
+        try:
+            await bot.send_message(admin_id, text, parse_mode="Markdown")
+        except Exception as exc:
+            logger.warning(f"[attendance] notify admin {admin_id} failed: {exc}")
+
+
 # ── اللوحة اليومية ─────────────────────────────────────────────────────────────
 
 def _board(offset: int) -> tuple[str, KB]:
@@ -82,19 +94,20 @@ def _board(offset: int) -> tuple[str, KB]:
         groups.setdefault(b["kind"], []).append(b)
     lines = [f"🗓️ *دوام المترجمين* — {ta.day_label(day)}\n"]
     counts = "  •  ".join(f"{ta.KIND_ICON[k]} {len(groups.get(k, []))}"
-                          for k in ("work", "emergency", "leave", "none", "absent")
+                          for k in ("work", "present", "emergency", "leave", "none", "absent")
                           if groups.get(k))
     if counts:
         lines.append(counts + "\n")
-    titles = {"work": "✅ عمل (أنزلوا تقارير)", "emergency": "🚑 طوارئ فقط", "leave": "🌴 إجازة معتمدة",
+    titles = {"work": "✅ عمل (أنزلوا تقارير)", "present": "🟢 حاضرون بلا تقرير", "emergency": "🚑 طوارئ فقط", "leave": "🌴 إجازة معتمدة",
               "none": "⏳ لم يُسجَّل شيء بعد", "absent": "❌ غياب", "off": "💤 عطلة أسبوعية"}
-    for k in ("work", "emergency", "leave", "none", "absent", "off"):
+    for k in ("work", "present", "emergency", "leave", "none", "absent", "off"):
         items = groups.get(k)
         if not items:
             continue
         lines.append(f"*{titles[k]}* ({len(items)})")
         for b in items:
-            extra = f" — {b['reports']} تقرير" if k == "work" else ""
+            extra = (f" — {b['reports']} تقرير" if k == "work"
+                     else " (سجّله بنفسه)" if k == "absent" and b["by_self"] else "")
             lines.append(f"  • {_md(b['name'])}{extra}")
         lines.append("")
     if not board:
@@ -121,7 +134,7 @@ def _absence_screen(offset: int) -> tuple[str, KB]:
     board = [b for b in ta.daily_board(day) if b["kind"] not in ("work", "leave")]
     lines = [f"❌ *تسجيل الغياب* — {ta.day_label(day)}\n",
              "اضغط على اسم المترجم لتسجيل غيابه، واضغط مرة أخرى لإلغائه.",
-             "🚑 = سجّل طوارئ (تسجيل الغياب يلغيها).",
+             "🚑 = سجّل طوارئ، 🟢 = سجّل حضوراً (تسجيل الغياب يلغيهما).",
              "⚠️ اليوم الماضي بلا تقرير ولا طوارئ يُحسب غياباً تلقائياً حتى لو أُلغي التسجيل.",
              "يُبلَّغ المترجم تلقائياً.\n"]
     rows = []

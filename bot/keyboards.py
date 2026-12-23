@@ -27,13 +27,15 @@ def admin_main_kb():
 
 
 def _with_miniapp_row(rows, tg_user_id=None):
-    """📝 زر «تقرير جديد (بطاقة)» للمختبِرين — يفتح الـ Mini App. بلا أثر
+    """📝 زر «تقرير جديد (بطاقة)» للمختبِرين، وزر «الدوام» يفتح بطاقته. بلا أثر
     إطلاقاً ما لم يُضبط MINIAPP_URL (الخادم الحالي لا يضبطه)."""
     try:
-        from miniapp.handlers import card_keyboard_button, is_tester
+        from miniapp.handlers import (ATTENDANCE_BUTTON, attendance_keyboard_button,
+                                      card_keyboard_button, is_tester)
         if tg_user_id is None or not is_tester(tg_user_id):
             return rows
-        return [[card_keyboard_button(tg_user_id)]] + [list(r) for r in rows]
+        return [[card_keyboard_button(tg_user_id)]] + [
+            [attendance_keyboard_button(tg_user_id) if b == ATTENDANCE_BUTTON else b for b in r] for r in rows]
     except Exception:
         return rows
 

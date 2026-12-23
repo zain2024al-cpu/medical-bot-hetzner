@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>الدوام</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600&family=Alexandria:wght@600&display=swap">
+<style>
+/*@shared*/
+</style>
+<style>
+/* ما يخص الدوام فقط — الباقي من تنسيق بطاقة التقرير */
+main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px))}
+.who{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--hero-glass);border:1px solid var(--hero-edge);border-radius:16px;padding:10px 14px}
+.who small{display:block;color:var(--hero-sub);font-size:14px}
+.who b{font-weight:600}
+.cat{position:relative;min-height:104px}
+.cat:disabled{opacity:.5;cursor:default}
+.cat.on{color:var(--btn-text);border-color:transparent;background:linear-gradient(150deg,var(--fill2),var(--fill));opacity:1}
+.cat.on .ico{color:inherit}
+.cat.on::after{content:"✓";position:absolute;top:12px;inset-inline-end:14px;font-size:20px;line-height:1.3}
+#status{margin:0 0 14px;color:var(--hint)}
+#status.set{color:var(--text);font-weight:600}
+.act{width:100%;min-height:50px;margin-top:12px;border-radius:16px;border:1px solid var(--btn);background:none;color:var(--btn);font:inherit;font-weight:600}
+.act.main{border:0;color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2));font:600 18px var(--display)}
+.act.danger{border-color:var(--danger);color:var(--danger)}
+.act:disabled{opacity:.6}
+#confirm p{margin:16px 0 0;font-weight:600}
+#confirm div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#days{margin-top:10px}
+#span{color:var(--text)}
+#done p{margin:0}
+</style>
+</head>
+<body>
+<div id="toast" role="status"></div>
+<main>
+  <div id="loading">جاري التحميل…</div>
+  <div id="form" class="hidden">
+    <header class="hero">
+      <div class="hero-top"><h1>الدوام</h1><button type="button" id="themeBtn"></button></div>
+      <div class="who"><span><small>اليوم</small><b id="day"></b></span><b id="name"></b></div>
+    </header>
+    <div class="card">
+      <h2>دوام اليوم</h2>
+      <p id="status"></p>
+      <div class="cats" id="kinds"></div>
+      <div id="confirm" class="hidden"><p>تسجيل غيابك اليوم؟ ستصل الإدارة رسالة بذلك.</p>
+        <div><button type="button" class="act danger" id="absYes">نعم، غائب</button><button type="button" class="act" id="absNo">تراجع</button></div></div>
+      <button type="button" class="act hidden" id="undo">إلغاء التسجيل</button>
+    </div>
+    <div class="card hidden" id="leave">
+      <h2>طلب إجازة</h2>
+      <div class="f" id="f-start"><label class="l" for="start">تبدأ يوم <span class="req">*</span></label><input type="date" id="start"><div class="emsg">اختر تاريخ البداية</div></div>
+      <div class="f" id="f-days"><label class="l" for="days">عدد الأيام <span class="req">*</span></label>
+        <div class="chips" id="dayChips"></div><input type="text" inputmode="numeric" maxlength="2" id="days" placeholder="أو اكتب العدد"><div class="emsg" id="daysErr"></div><div class="note" id="span"></div></div>
+      <div class="f" id="f-reason"><label class="l" for="reason">السبب <span class="req">*</span></label><textarea id="reason" maxlength="1000" placeholder="مرض، ظرف عائلي، سفر…"></textarea><div class="emsg">اكتب سبب الإجازة</div></div>
+      <div class="f"><button type="button" class="upbtn" id="upBtn">إرفاق صورة أو ملف (اختياري)</button>
+        <input type="file" id="fileInput" class="hidden" multiple accept="image/*,application/pdf">
+        <div class="files" id="tiles"></div></div>
+      <button type="button" class="act main" id="send">إرسال الطلب للإدارة</button>
+    </div>
+    <div class="card hidden" id="done" tabindex="-1"><h2>تم إرسال طلب الإجازة</h2><p id="doneText"></p></div>
+  </div>
+</main>
+<script>
+"use strict";
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { tg.ready(); tg.expand(); }
+const DEMO = /^(127\.0\.0\.1|localhost)$/.test(location.hostname) && new URLSearchParams(location.search).has("demo");
+const IN_TG = !!(tg && tg.platform && tg.platform !== "unknown");
+const KEY = (()=>{ const u=new URL(location.href); let k=u.searchParams.get("k");
+  try{ if(k) sessionStorage.setItem("card_key",k); else k=sessionStorage.getItem("card_key"); }catch(e){}
+  if(u.searchParams.has("k")){ u.searchParams.delete("k"); history.replaceState(null,"",u); }
+  return k; })();
+const INIT = (tg && tg.initData) || (KEY ? "key:"+KEY : DEMO ? "demo" : "");
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+const ICON = {
+  present:'<circle cx="12" cy="12" r="8.500"/><path d="M8 12.300l2.800 2.800L16 9.500"/>',
+  absent:'<circle cx="12" cy="12" r="8.500"/><path d="M9 9l6 6M15 9l-6 6"/>',
+  emergency:'<path d="M3 12h4l2.500-6.500 4.500 13 2.500-6.500H21"/>',
+  leave:'<rect x="4" y="5" width="16" height="16" rx="2.500"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/>',
+  moon:'<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
+};
+function icon(n){ const t=document.createElement("template"); t.innerHTML='<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">'+ICON[n]+'</svg>'; return t.content.firstChild; }
+
+function setTheme(t,keep){
+  document.documentElement.dataset.theme=t; const dark=t==="dark", b=$("themeBtn");
+  b.replaceChildren(icon(dark?"sun":"moon")); b.setAttribute("aria-label",dark?"المظهر الفاتح":"المظهر الداكن");
+  if(keep) try{ localStorage.setItem("miniapp_theme",t); }catch(e){}
+  if(IN_TG) try{ tg.setHeaderColor(dark?"#103f3b":"#53b6ad"); tg.setBackgroundColor(dark?"#091a19":"#e8f3f2"); tg.setBottomBarColor&&tg.setBottomBarColor(dark?"#091a19":"#e8f3f2"); }catch(e){}
+}
+let saved=null; try{ saved=localStorage.getItem("miniapp_theme"); }catch(e){}
+setTheme(saved==="dark"?"dark":"light");
+$("themeBtn").addEventListener("click",()=>setTheme(document.documentElement.dataset.theme==="dark"?"light":"dark",true));
+
+function toast(m,ms){ const t=$("toast"); t.textContent=m; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),ms||3500); }
+async function api(path,opts){
+  let r; try{ r=await fetch(path,Object.assign({headers:{"X-Telegram-Init-Data":INIT,"Content-Type":"application/json"}},opts||{})); }
+  catch(e){ throw new Error("انقطع الاتصال، حاول مرة أخرى"); }
+  let b=null; try{ b=await r.json(); }catch(e){}
+  if(!r.ok) throw new Error((b&&b.error) || (r.status===401?"انتهت صلاحية الدخول. أرسل ‎/start للبوت ثم افتح البطاقة من جديد":r.status===403?"غير مصرّح لك باستخدام البطاقة":"خطأ "+r.status));
+  return b;
+}
+const post=(path,data)=>api(path,{method:"POST",body:JSON.stringify(data)});
+
+// ── دوام اليوم ───────────────────────────────────────────────────────────────
+const LABEL={present:"حضور",absent:"غياب",emergency:"طوارئ",leave:"طلب إجازة"};
+const TEXT={present:"سُجّل حضورك اليوم. لا تنسَ رفع تقاريرك.",absent:"سُجّل غيابك اليوم.",emergency:"سُجّل اليوم طوارئ."};
+let S=null, busy=false;
+const btns={};
+for(const k of Object.keys(LABEL)){
+  const b=el("button","cat"); b.type="button"; b.append(icon(k),el("span",null,LABEL[k])); btns[k]=b; $("kinds").append(b);
+  b.addEventListener("click",()=> k==="leave"?toggleLeave() : k===S.kind?null : k==="absent"?$("confirm").classList.remove("hidden") : mark(k,true));
+}
+function render(){
+  $("day").textContent=S.day_label; $("name").textContent=S.name;
+  const locked=S.locked, own=!locked&&!!S.kind;
+  $("status").textContent = S.kind==="work" ? "لديك "+(S.reports===1?"تقرير واحد":S.reports===2?"تقريران":S.reports+(S.reports<11?" تقارير":" تقريراً"))+" اليوم، ويُحسب يوم عمل تلقائياً."
+    : S.kind==="leave" ? "اليوم إجازة معتمدة."
+    : locked ? "سجّلت الإدارة غيابك اليوم. للاستفسار تواصل مع الإدارة."
+    : S.kind ? TEXT[S.kind] : "لم تسجّل شيئاً بعد. اختر:";
+  $("status").classList.toggle("set",!!S.kind);
+  for(const k of Object.keys(TEXT)){ const on=k===S.kind; btns[k].classList.toggle("on",on); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy||locked; }
+  $("undo").classList.toggle("hidden",!own); $("undo").disabled=busy; $("absYes").disabled=busy;
+}
+async function mark(kind,on){
+  if(busy) return; busy=true; $("confirm").classList.add("hidden"); render();
+  try{ S=(await post("/api/attendance/mark",{kind,on,day:S.day})).state; if(!on) toast("أُلغي التسجيل"); }
+  catch(e){ toast(e.message,6000); try{ S=await api("/api/attendance"); }catch(_){} }
+  busy=false; render();
+}
+$("undo").addEventListener("click",()=>mark(S.kind,false));
+$("absYes").addEventListener("click",()=>mark("absent",true));
+$("absNo").addEventListener("click",()=>$("confirm").classList.add("hidden"));
+
+// ── طلب الإجازة ──────────────────────────────────────────────────────────────
+function toggleLeave(){
+  const open=$("leave").classList.toggle("hidden")===false; btns.leave.classList.toggle("open",open); btns.leave.setAttribute("aria-expanded",open);
+  $("confirm").classList.add("hidden");
+  if(open){ $("done").classList.add("hidden"); $("leave").scrollIntoView({behavior:"smooth",block:"start"}); }
+}
+const DAY=86400000, fmt=(d)=>new Intl.DateTimeFormat("ar-u-nu-latn",{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"}).format(d);
+const digits=(v)=>v.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c));
+const startOk=()=>{ const v=$("start").value; return !!v && v>=S.leave.min && v<=S.leave.max; };
+const daysVal=()=>{ const v=digits($("days").value.trim()); return /^\d+$/.test(v)&&+v>=1&&+v<=S.leave.max_days ? +v : null; };
+[1,2,3,4,5,7,10,14].forEach(n=>{ const c=el("button","chip",String(n)); c.type="button"; c.dataset.n=n; c.addEventListener("click",()=>{ $("days").value=n; onDays(); }); $("dayChips").append(c); });
+function onDays(){
+  const n=daysVal(); $("dayChips").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",+c.dataset.n===n));
+  if(n) $("f-days").classList.remove("err");
+  if(startOk()) $("f-start").classList.remove("err");
+  const a=startOk()?new Date($("start").value+"T00:00:00Z"):null;
+  $("span").textContent = a&&n ? (n===1 ? "الإجازة "+fmt(a) : "من "+fmt(a)+" إلى "+fmt(new Date(+a+(n-1)*DAY))) : "";
+}
+$("days").addEventListener("input",onDays); $("start").addEventListener("change",onDays);
+$("reason").addEventListener("input",()=>$("f-reason").classList.remove("err"));
+
+let files=[], queue=Promise.resolve();
+function tiles(){
+  $("tiles").replaceChildren(...files.map(f=>{
+    const t=el("div","tile"+(f.status==="up"?" busy":""));
+    if(f.url){ const i=el("img"); i.src=f.url; i.alt=f.name; t.append(i); } else t.append(el("div","ic","📄"),el("div","nm",f.name));
+    const st=el("span","st"+(f.status==="bad"?" bad":""),f.status==="up"?"جاري الرفع":f.status==="ok"?"✓":"أعد المحاولة"); if(f.status==="bad") st.addEventListener("click",()=>upload(f));
+    const x=el("button","rm","×"); x.type="button"; x.setAttribute("aria-label","حذف "+f.name); x.addEventListener("click",()=>{ files=files.filter(o=>o!==f); if(f.url) URL.revokeObjectURL(f.url); tiles(); });
+    t.append(st,x); return t; }));
+}
+async function upload(f){
+  if(!files.includes(f)) return;
+  f.status="up"; tiles(); const fd=new FormData(); fd.append("file",f.blob,f.name);
+  try{ const r=await fetch("/api/upload",{method:"POST",headers:{"X-Telegram-Init-Data":INIT},body:fd}); const b=await r.json().catch(()=>null);
+    if(!(b&&b.ok)) throw new Error((b&&b.error)||"تعذّر رفع "+f.name); f.id=b.file.file_id; f.status="ok"; }
+  catch(e){ f.status="bad"; toast(e instanceof TypeError?"انقطع الاتصال أثناء رفع "+f.name:e.message); }
+  tiles();
+}
+$("upBtn").addEventListener("click",()=>$("fileInput").click());
+$("fileInput").addEventListener("change",(e)=>{
+  for(const blob of Array.from(e.target.files||[])){
+    if(files.length>=S.leave.max_files){ toast("الحد الأقصى "+S.leave.max_files+" مرفقات"); break; }
+    if(/^video\//.test(blob.type)){ toast("المرفقات صور أو ملفات فقط"); continue; }
+    if(blob.size>20*1024*1024){ toast("«"+blob.name+"» أكبر من 20 ميغابايت"); continue; }
+    const f={blob,name:blob.name,status:"up",url:/^image\//.test(blob.type)?URL.createObjectURL(blob):null}; files.push(f); queue=queue.then(()=>upload(f));
+  }
+  e.target.value=""; tiles();
+});
+$("send").addEventListener("click",async()=>{
+  const n=daysVal(), reason=$("reason").value.trim();
+  $("f-start").classList.toggle("err",!startOk()); $("f-days").classList.toggle("err",!n); $("f-reason").classList.toggle("err",reason.length<3);
+  const bad=$("leave").querySelector(".err"); if(bad){ bad.scrollIntoView({behavior:"smooth",block:"center"}); return; }
+  if(files.some(f=>f.status!=="ok")){ toast(files.some(f=>f.status==="up")?"انتظر حتى يكتمل رفع المرفقات":"مرفق لم يُرفع. أعد المحاولة أو احذفه"); return; }
+  const b=$("send"); b.disabled=true; b.textContent="جاري الإرسال…";
+  try{
+    const r=await post("/api/attendance/leave",{start:$("start").value,days:n,reason,files:files.map(f=>f.id)});
+    $("doneText").textContent="طلب رقم "+r.id+": "+$("span").textContent+". "+(r.notified?"ستصلك رسالة عند الموافقة أو الرفض.":"تعذّر إشعار الإدارة تلقائياً، أبلغهم مباشرة.");
+    toggleLeave(); files=[]; tiles(); $("days").value=""; $("reason").value=""; onDays(); $("done").classList.remove("hidden"); $("done").focus();
+  }catch(e){ toast(e.message,6000); }
+  b.disabled=false; b.textContent="إرسال الطلب للإدارة";
+});
+
+(async()=>{
+  if(!INIT){ $("loading").textContent="افتح هذه البطاقة من زر البوت داخل تيليجرام."; return; }
+  try{ S=await api("/api/attendance"); }catch(e){ $("loading").textContent=e.message; return; }
+  $("start").min=S.leave.min; $("start").max=S.leave.max; $("start").value=S.day; $("daysErr").textContent="اكتب عدداً من 1 إلى "+S.leave.max_days;
+  render(); $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
+})();
+</script>
+</body>
+</html>

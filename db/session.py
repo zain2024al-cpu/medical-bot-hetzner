@@ -207,6 +207,11 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                                  ("exit_documented_at", "DATETIME")):
                     _add_column_if_missing(conn, "patients", pt_cols, col, ddl)
 
+            if _table_exists(conn, "translator_day_status"):
+                ds_cols = _table_columns(conn, "translator_day_status")
+                # ✅ من سجّل الغياب: المترجم بنفسه (1) أو الإدارة (فارغ) — 2026-12-24
+                _add_column_if_missing(conn, "translator_day_status", ds_cols, "by_self", "INTEGER")
+
             if _table_exists(conn, "translator_leave_requests"):
                 lr_cols = _table_columns(conn, "translator_leave_requests")
                 # ✅ مرفقات طلب الإجازة (JSON: [{"t": "photo|doc", "id": file_id}]) — 2026-12-13

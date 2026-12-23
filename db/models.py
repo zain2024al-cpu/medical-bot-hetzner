@@ -1199,7 +1199,7 @@ class TranslatorAttendanceLink(Base):
 
 
 class TranslatorDayStatus(Base):
-    """حالة يوم لمترجم: emergency (طوارئ فقط) أو leave (إجازة معتمدة)."""
+    """حالة يوم لمترجم: present (حضور) | emergency (طوارئ) | leave (إجازة معتمدة) | absent (غياب)."""
     __tablename__ = "translator_day_status"
     __table_args__ = (UniqueConstraint("tg_user_id", "day", name="uq_translator_day"),)
 
@@ -1207,7 +1207,8 @@ class TranslatorDayStatus(Base):
     tg_user_id = Column(Integer, nullable=False, index=True)
     translator_name = Column(String(255), nullable=True, index=True)
     day = Column(Date, nullable=False, index=True)
-    kind = Column(String(20), nullable=False)            # emergency | leave
+    kind = Column(String(20), nullable=False)            # present | emergency | leave | absent
+    by_self = Column(Integer, nullable=True)             # 1 = غياب سجّله المترجم بنفسه؛ فارغ = من الإدارة
     leave_request_id = Column(Integer, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
 

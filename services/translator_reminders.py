@@ -33,7 +33,7 @@ def _needs_report_today(translator) -> bool:
     if not uid or is_admin(uid) or getattr(translator, "is_approved", True) is False:
         return False
     try:
-        return ta.day_status(uid, ta.today_ist()) == "none"
+        return ta.day_status(uid, ta.today_ist()) in ("none", "present")   # الحضور لا يغني عن التقرير
     except Exception:
         logger.debug("تم تجاهل استثناء في _needs_report_today", exc_info=True)
         return False
