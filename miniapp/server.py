@@ -70,7 +70,6 @@ async def bootstrap(request):
         "top_hospitals": md.top_hospitals(uid, hs),
         "departments": md.departments(),
         "translators": md.translators(),
-        "doctors": md.all_doctors(),
         "schema": public_schema(),
         "top_actions": md.top_actions(uid),
     })

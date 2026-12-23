@@ -100,7 +100,8 @@ class _Sink:
 
 
 async def doctors(hospital: str, department: str) -> list[str]:
-    """نفس بحث شاشة الأطباء (مرادفات الأقسام وتنويعات أسماء المستشفيات)."""
+    """أطباء هذا المستشفى وهذا القسم فقط — نفس بحث شاشة الأطباء (مرادفات
+    الأقسام وتنويعات أسماء المستشفيات). لا يُقترح طبيب من خارجهما."""
     if not hospital or not department:
         return []
     from bot.handlers.user.user_reports_add_new_system.doctor_handlers import (
@@ -139,15 +140,6 @@ def _reported_doctors(hospital: str, department: str) -> list[str]:
                 .filter(Report.hospital_name == hospital, Report.department == department,
                         Report.doctor_name.isnot(None)).all())
     return sorted(r[0] for r in rows)
-
-
-def all_doctors() -> list[str]:
-    """كل الأطباء المحفوظين — للاقتراح أثناء الكتابة بعد أطباء المستشفى والقسم."""
-    import db.session as dbs
-    from db.models import Doctor
-    with dbs.SessionLocal() as s:
-        rows = s.query(Doctor.full_name, Doctor.name).all()
-    return sorted(_unique((full or name) for full, name in rows))
 
 
 def top_doctors(tg_id: int, hospital: str, department: str) -> list[str]:

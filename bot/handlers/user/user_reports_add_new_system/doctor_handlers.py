@@ -5,6 +5,7 @@
 
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
 from telegram.ext import ContextTypes
+import re
 import logging
 from sqlalchemy import func
 
@@ -23,6 +24,11 @@ logger = logging.getLogger(__name__)
 def _norm(s: str) -> str:
     """Normalize for loose DB matching (case/space)."""
     return " ".join((s or "").strip().split()).casefold()
+
+
+def _words(s: str) -> str:
+    """الكلمات فقط بلا علامات ترقيم."""
+    return " ".join(re.findall(r"\w+", _norm(s)))
 
 
 def _hospital_name_variants(hospital_name: str) -> list[str]:
@@ -110,7 +116,10 @@ async def render_doctor_selection(message, context, query=None):
                         all_hosps = s.query(Hospital).all()
                         hospital_ids = list({
                             h.id for h in all_hosps
-                            if _norm(h.name) in candidate_keys or norm_base in _norm(h.name)
+                            if _norm(h.name) in candidate_keys or (len(norm_base) > 3 and norm_base in _norm(h.name))
+                            # الفواصل والشرطات تختلف بين القائمتين
+                            # («Fortis Hospital BG Road, …» / «Fortis Hospital, BG Road …»)
+                            or (len(norm_base) > 3 and f" {_words(hospital_name)} " in f" {_words(h.name)} ")
                         })
                         logger.info(
                             "Hospital name '%s' resolved to ids=%s",
@@ -522,6 +531,15 @@ async def render_doctor_selection(message, context, query=None):
                             exact_clauses = [func.lower(func.trim(Department.name)) == t for t in all_exact]
                             prefix_clauses = [func.lower(func.trim(Department.name)).startswith(t) for t in all_prefix]
                             dept_filter = or_(*(exact_clauses + prefix_clauses))
+
+                            # أسماء الأقسام في الشاشات عربية فقط، فلا تطابق شيئاً
+                            # أعلاه: تُربط بالأسماء الإنجليزية عبر القاموس الموحّد.
+                            from services.department_matching import is_known, matches
+                            if is_known(department_name):
+                                dept_filter = Department.id.in_([
+                                    d.id for d in s.query(Department).all()
+                                    if matches(department_name, d.name)
+                                ])
 
                             db_doctors = (
                                 s.query(Doctor)

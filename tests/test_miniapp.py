@@ -320,7 +320,7 @@ def test_miniapp_url_follows_file(monkeypatch, tmp_path):
 
 
 def test_typed_doctor_is_suggested_next_time(env):
-    """طبيب جديد كُتب في البطاقة يظهر لنفس المستشفى والقسم، وفي قائمة كل الأطباء."""
+    """طبيب جديد كُتب في البطاقة يظهر لنفس المستشفى والقسم فقط."""
     from miniapp import data as md
     from miniapp.submit import submit
 
@@ -331,7 +331,33 @@ def test_typed_doctor_is_suggested_next_time(env):
         assert "Dr. Brand New" in await md.doctors("Apollo Chennai", "جراحة العظام")
         assert "Dr. Brand New" not in await md.doctors("MIOT", "جراحة العظام")
     asyncio.run(run())
-    assert "Dr. Brand New" in md.all_doctors()
+
+
+def test_doctors_only_from_chosen_hospital_and_department(env, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    from db.models import Department, Doctor, Hospital
+    from miniapp import data as md, server
+    import bot.handlers.user.user_reports_add_new_system.doctor_handlers as dh
+    monkeypatch.setattr(dh, "SessionLocal", env.SL)
+    monkeypatch.setattr("config.settings.BOT_TOKEN", TOKEN)
+    with env.SL() as s:
+        s.add_all([Hospital(id=1, name="Sakra World Hospital, Bangalore"), Hospital(id=2, name="Rela Hospital, Chennai"),
+                   Department(id=1, name="Orthopaedics"), Department(id=2, name="Cardiology"),
+                   Doctor(full_name="Dr. Ortho Sakra", hospital_id=1, department_id=1),
+                   Doctor(full_name="Dr. Cardio Sakra", hospital_id=1, department_id=2),
+                   Doctor(full_name="Dr. Ortho Rela", hospital_id=2, department_id=1),
+                   Doctor(full_name="Dr. Nowhere")])
+        s.commit()
+    get = lambda h, d: asyncio.run(md.doctors(h, d))
+    assert get("Sakra World Hospital, Bangalore", "جراحة العظام") == ["Dr. Ortho Sakra"]
+    assert get("Rela Hospital, Chennai", "جراحة العظام") == ["Dr. Ortho Rela"]
+    assert get("Rela Hospital, Chennai", "أمراض القلب | Cardiology") == []
+
+    async def boot():                                  # لا قائمة عامة تصل البطاقة
+        async with TestClient(TestServer(server.build_app(SimpleNamespace()))) as c:
+            r = await c.get("/api/bootstrap", headers={"X-Telegram-Init-Data": _init()})
+            assert r.status == 200 and "Dr. " not in await r.text()
+    asyncio.run(boot())
 
 
 def test_unique_names_skips_placeholders():

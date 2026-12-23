@@ -31,7 +31,6 @@ BOOT = {
     "top_hospitals": ["Apollo Chennai", "MIOT Hospital", "Gleneagles"],
     "departments": DEPTS,
     "translators": ["ادريس", "معتز", "هاشم", "مصطفى"],
-    "doctors": ["Dr. Kumar", "Dr. Anand", "Dr. Suresh Babu", "د. أحمد منصور"],
     "schema": public_schema(),
     "top_actions": ["new_consult", "periodic_followup", "oncology"],
 }
@@ -55,7 +54,9 @@ async def dtop(r):
 
 
 async def docs(r):
-    return web.json_response({"items": ["Dr. Kumar", "Dr. Rajesh", "Dr. Priya"], "top": ["Dr. Kumar"]})
+    items = {"جراحة العظام": ["Dr. Kumar", "Dr. Rajesh", "Dr. Priya"],
+             "أمراض القلب": ["Dr. Anand", "Dr. Suresh Babu"]}.get(r.query.get("department"), [])
+    return web.json_response({"items": items, "top": items[:1]})
 
 
 async def plans(r):

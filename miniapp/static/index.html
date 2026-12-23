@@ -302,7 +302,7 @@ let swallowClick=false;
 document.addEventListener("pointerdown",()=>{ swallowClick=false; },true);
 document.addEventListener("click",(e)=>{ if(swallowClick){ swallowClick=false; e.preventDefault(); e.stopPropagation(); } },true);
 function Combo(host, opt){
-  const self = {value:null, label:"", items:[], extra:[], top:[]};
+  const self = {value:null, label:"", items:[], top:[]};
   const lab = el("label","l",opt.label+" "); if(opt.required){ lab.appendChild(el("span","req","*")); }
   const box = el("div","box");
   const input = el("input"); input.placeholder = opt.placeholder || "اكتب للبحث…"; input.autocomplete="off"; input.setAttribute("autocorrect","off");
@@ -325,7 +325,7 @@ function Combo(host, opt){
     reset(); const q=input.value.trim(); if(!q){ close(); return; }
     const hit=(it)=>matches(it.search||it.label,q);
     const own=self.items.filter(hit).sort((x,y)=>self.top.includes(y.value)-self.top.includes(x.value));
-    own.concat(self.extra.filter(hit)).slice(0,30).forEach(it=>add(it,q));
+    own.slice(0,30).forEach(it=>add(it,q));
     if(!shown.length){ if(opt.free){ close(); return; } dd.append(el("div","empty","لا توجد نتائج")); }
     open("type");
   }
@@ -347,14 +347,14 @@ function Combo(host, opt){
     for(let i=0;i<text.length;i++){ if(marks[i]!==on){ flush(); on=marks[i]; } buf+=text[i]; } flush();
   }
   function pick(it){ self.set(it.value,it.label); close(); host.classList.remove("err"); input.blur(); opt.onChange && opt.onChange(it); saveDraft(); }
-  const exact=(q)=>{ const n=norm(q); return self.items.concat(self.extra).find(it=>norm(it.label)===n); };
+  const exact=(q)=>{ const n=norm(q); return self.items.find(it=>norm(it.label)===n); };
   // الخروج من الحقل: اسم مطابق تماماً يُعتمد وحده، وغير المطابق يبقى ظاهراً مع تنبيه
   function leave(){ close(); const q=input.value.trim();
     if(!q) return;
     if(opt.free){ const it=exact(q); self.set(it?it.value:q, it?it.label:q); saveDraft(); return; }
     if(self.value==null){ const it=exact(q); if(it) pick(it); else { setErr("اختر "+name+" من الأسماء المقترحة"); host.classList.add("err"); } } }
   self.set=(v,l)=>{ if(v==null){ self.value=null; self.label=""; input.value=""; clear.classList.add("hidden"); } else { self.value=v; self.label=l||String(v); input.value=self.label; clear.classList.remove("hidden"); } };
-  self.setItems=(items,top,extra)=>{ self.items=items; self.top=top||[]; self.extra=extra||[]; if(mode==="list") list(); else if(mode==="type") suggest(); };
+  self.setItems=(items,top)=>{ self.items=items; self.top=top||[]; if(mode==="list") list(); else if(mode==="type") suggest(); };
   self.setDisabled=(d,msg)=>{ input.disabled=d; arrow.disabled=d; input.placeholder = d ? (msg||"") : (opt.placeholder||"اكتب للبحث…"); if(d) close(); };
   input.addEventListener("focus",()=>{ if(mode==="list") close(); if(self.value!=null && !opt.free) input.select(); });
   input.addEventListener("input",()=>{
@@ -457,12 +457,12 @@ function onDepartment(it){
 function deptValue(){ if(subWrap) return subChips && subChips.value; return C.department.value; }
 function updateDoctorState(){ const ok=C.hospital.value && deptValue(); C.doctor.setDisabled(!ok,"اختر المستشفى والقسم أولاً"); }
 async function loadDoctors(){
+  C.doctor.setItems([],[]);                                    // لا يبقى أطباء القسم السابق
   const h=C.hospital.value, d=deptValue(); if(!h||!d) return;
   try{ const r=await api("/api/doctors?hospital="+encodeURIComponent(h)+"&department="+encodeURIComponent(d));
     if(h!==C.hospital.value||d!==deptValue()) return;          // تغيّر الاختيار أثناء التحميل
-    const own=new Set((r.items||[]).map(norm));
-    C.doctor.setItems((r.items||[]).map(n=>({value:n,label:n})), r.top||[],
-      (B.doctors||[]).filter(n=>!own.has(norm(n))).map(n=>({value:n,label:n,hint:"محفوظ سابقاً"}))); }catch(e){}
+    C.doctor.setItems((r.items||[]).map(n=>({value:n,label:n})), r.top||[]);
+  }catch(e){ if(h===C.hospital.value&&d===deptValue()) toast("⚠️ تعذّر تحميل أطباء القسم — "+e.message); }
 }
 
 let EDIT_REPORT=null;
@@ -779,7 +779,7 @@ async function boot(){
   deptItems=deptSearchItems();
   C.department=Combo($("f-department"),{label:"🩺 القسم",required:true,onChange:onDepartment,allTitle:"كل الأقسام"});
   C.department.setItems(deptItems,[]);
-  C.doctor=Combo($("f-doctor"),{label:"👨‍⚕️ الطبيب",required:true,free:true,placeholder:"اكتب اسم الطبيب…",emptyText:"لا يوجد أطباء مسجّلون هنا — اكتب الاسم"});
+  C.doctor=Combo($("f-doctor"),{label:"👨‍⚕️ الطبيب",required:true,free:true,placeholder:"اكتب اسم الطبيب…",emptyText:"لا يوجد أطباء مسجّلون في هذا المستشفى والقسم — اكتب الاسم"});
   C.translator=Combo($("f-translator"),{label:"👤 المترجم",required:false,topTitle:"أنت"});
   C.translator.setItems(B.translators.map(n=>({value:n,label:n})), B.me?[B.me]:[]);
   if(B.me) C.translator.set(B.me);
