@@ -118,7 +118,8 @@ body:has(.box.open) #dock,#dock.away{opacity:0;transform:translateY(24px);pointe
 #dock,.sheet-foot{display:flex;gap:8px}
 #sendBtn,#previewBtn,#pvClose{display:flex;align-items:center;justify-content:center;gap:9px;min-width:0;min-height:52px;border:0;border-radius:18px;font:600 18px var(--display)}
 #sendBtn,#pvClose{flex:1;color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2))}
-#previewBtn{flex:none;padding:0 18px;font-size:16px;color:var(--btn);background:color-mix(in srgb,var(--bg) 78%,transparent);border:1px solid color-mix(in srgb,var(--btn) 45%,transparent)}
+#sendBtn,#previewBtn{white-space:nowrap}
+#previewBtn{flex:none;padding:0 13px;font-size:15px;color:var(--btn);background:color-mix(in srgb,var(--bg) 78%,transparent);border:1px solid color-mix(in srgb,var(--btn) 45%,transparent)}
 #sendBtn:active,#previewBtn:active,#pvClose:active{transform:scale(.985)}
 #sendBtn:disabled,#previewBtn:disabled{opacity:.8}
 #previewBtn.busy .ico{display:none}
@@ -202,7 +203,7 @@ body:has(.box.open) #dock,#dock.away{opacity:0;transform:translateY(24px);pointe
     <div class="card"><div class="f combo" id="f-translator"></div></div>
   </div>
 </main>
-<div id="dock" class="hidden"><button type="button" id="sendBtn">نشر التقرير</button><button type="button" id="previewBtn">معاينة</button></div>
+<div id="dock" class="hidden"><button type="button" id="sendBtn">نشر التقرير</button><button type="button" id="previewBtn">معاينة التقرير</button></div>
 <div id="preview" class="hidden" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
   <div class="sheet-head"><div><h2 id="pvTitle">معاينة التقرير</h2><p id="pvNote"></p></div><button type="button" id="pvX" aria-label="إغلاق المعاينة">×</button></div>
   <div class="sheet-body"><div><div id="pvText" tabindex="-1"></div><div id="pvFiles"></div></div></div>
