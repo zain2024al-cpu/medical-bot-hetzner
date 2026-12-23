@@ -40,7 +40,8 @@ def state(tg_id: int) -> dict:
             "kind": kind, "reports": reports,
             "locked": kind in ("work", "leave") or (kind == "absent" and not by_self),
             "leave": {"min": lo.isoformat(), "max": hi.isoformat(), "max_days": ta.MAX_LEAVE_DAYS,
-                      "max_files": ta.MAX_LEAVE_ATTACHMENTS}}
+                      "max_files": ta.MAX_LEAVE_ATTACHMENTS,
+                      "file_kinds": [{"key": k, "label": v} for k, v in ta.LEAVE_ATTACHMENT_KINDS.items()]}}
 
 
 async def mark(bot, tg_id: int, payload: dict) -> dict:
@@ -81,7 +82,11 @@ async def request_leave(bot, tg_id: int, payload: dict) -> dict:
     reason = str(payload.get("reason") or "").strip()
     if len(reason) < 3:
         raise FormError("اكتب سبب الإجازة")
-    wanted = payload.get("files") or []
+    raw_files = payload.get("files") or []               # [{"id": file_id, "kind": exam|permission|other}]
+    if not isinstance(raw_files, list) or any(
+            not isinstance(f, dict) or f.get("kind") not in ta.LEAVE_ATTACHMENT_KINDS for f in raw_files):
+        raise FormError("نوع المرفق غير معروف")
+    wanted = {str(f.get("id")): f["kind"] for f in raw_files}
     files = take_uploads(tg_id, wanted)
     if len(files) != len(wanted):
         raise FormError("انتهت صلاحية أحد المرفقات، احذفه وأرفقه من جديد")
@@ -93,7 +98,8 @@ async def request_leave(bot, tg_id: int, payload: dict) -> dict:
         raise FormError(f"لديك طلب إجازة سابق ({status}) في هذه الأيام")
     rid = ta.create_leave_request(
         tg_id, ta.ensure_linked_name(tg_id), start, days, reason,
-        attachments=[{"t": "photo" if f["type"] == "photo" else "doc", "id": f["file_id"]} for f in files])
+        attachments=[{"t": "photo" if f["type"] == "photo" else "doc", "id": f["file_id"],
+                      "k": wanted[f["file_id"]]} for f in files])
     from bot.handlers.admin.admin_attendance import notify_admins_new_request
     sent = await notify_admins_new_request(bot, rid)
     return {"ok": True, "id": rid, "notified": bool(sent)}

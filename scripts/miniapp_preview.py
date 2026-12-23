@@ -46,7 +46,9 @@ async def index(r):
 
 
 ATT = {"name": "ادريس", "day": "2026-12-24", "day_label": "الخميس 24-12-2026", "kind": None, "reports": 0, "locked": False,
-       "leave": {"min": "2026-12-17", "max": "2027-03-24", "max_days": 30, "max_files": 5}}
+       "leave": {"min": "2026-12-17", "max": "2027-03-24", "max_days": 30, "max_files": 5,
+                 "file_kinds": [{"key": "exam", "label": "جدول الاختبارات"}, {"key": "permission", "label": "ورقة الإذن"},
+                                {"key": "other", "label": "مرفق آخر"}]}}
 
 
 async def att_page(r):

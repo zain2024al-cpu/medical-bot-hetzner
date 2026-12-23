@@ -277,11 +277,13 @@ def clear_emergency(tg_id: int, day: date) -> bool:
 # ── الإجازات ───────────────────────────────────────────────────────────────────
 
 MAX_LEAVE_ATTACHMENTS = 5
+# أنواع مرفقات الإجازة في بطاقة الدوام (المفتاح يُحفظ في "k")
+LEAVE_ATTACHMENT_KINDS = {"exam": "جدول الاختبارات", "permission": "ورقة الإذن", "other": "مرفق آخر"}
 
 
 def create_leave_request(tg_id: int, name: str | None, start: date, days: int, reason: str,
                          attachments: list[dict] | None = None) -> int:
-    """attachments: [{"t": "photo"|"doc", "id": telegram_file_id}] — جدول اختبارات، تقرير طبي…"""
+    """attachments: [{"t": "photo"|"doc", "id": telegram_file_id, "k": نوع من LEAVE_ATTACHMENT_KINDS (اختياري)}]"""
     import json
     from db.models import TranslatorLeaveRequest
     days = max(1, min(int(days), MAX_LEAVE_DAYS))

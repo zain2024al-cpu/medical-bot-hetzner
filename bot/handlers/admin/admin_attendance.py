@@ -33,13 +33,21 @@ def _req_text(r: dict, head: str = "🌴 *طلب إجازة جديد*") -> str:
             f"📅 إلى: {ta.day_label(r['end'])}\n"
             f"🔢 المدة: {r['days']} يوم\n"
             f"📝 السبب: {_md(r['reason'])}"
-            + (f"\n📎 المرفقات: {len(r.get('attachments') or [])} (أعلاه)" if r.get("attachments") else ""))
+            + (f"\n📎 المرفقات: {_att_names(r)} (أعلاه)" if r.get("attachments") else ""))
+
+
+def _att_names(r: dict) -> str:
+    """«جدول الاختبارات، ورقة الإذن ×2» — أو العدد فقط لمرفقات المحادثة التي بلا نوع."""
+    names = [ta.LEAVE_ATTACHMENT_KINDS.get(a.get("k")) for a in r["attachments"]]
+    if not all(names):
+        return str(len(names))
+    return "، ".join(n + (f" ×{names.count(n)}" if names.count(n) > 1 else "") for n in dict.fromkeys(names))
 
 
 async def send_attachments(bot, chat_id: int, r: dict) -> None:
     """يرسل مرفقات الطلب (صور/ملفات) — قبل نص الطلب حتى تبقى أزرار القرار آخر رسالة."""
     for i, a in enumerate(r.get("attachments") or [], 1):
-        cap = f"📎 مرفق {i} — طلب إجازة #{r['id']} ({r['name'] or ''})"
+        cap = f"📎 {ta.LEAVE_ATTACHMENT_KINDS.get(a.get('k')) or f'مرفق {i}'} — طلب إجازة #{r['id']} ({r['name'] or ''})"
         try:
             if a.get("t") == "photo":
                 await bot.send_photo(chat_id, a["id"], caption=cap)

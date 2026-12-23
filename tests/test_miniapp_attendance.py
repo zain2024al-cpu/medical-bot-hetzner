@@ -20,16 +20,18 @@ TOKEN, UID, OTHER, ADMIN = "123456:TEST-TOKEN", 501, 777, 1
 
 class Bot:
     def __init__(self):
-        self.msgs, self.files = [], []
+        self.msgs, self.files, self.captions = [], [], []
 
     async def send_message(self, chat_id, text, **kw):
         self.msgs.append((chat_id, text, kw.get("reply_markup")))
 
     async def send_photo(self, chat_id, fid, **kw):
         self.files.append(("photo", fid))
+        self.captions.append(kw["caption"])
 
     async def send_document(self, chat_id, fid, **kw):
         self.files.append(("doc", fid))
+        self.captions.append(kw["caption"])
 
 
 @pytest.fixture
@@ -148,10 +150,12 @@ def test_leave_request_reaches_admin_with_files(env):
     from miniapp.submit import remember_upload
     remember_upload(UID, {"type": "photo", "file_id": "P"})
     remember_upload(UID, {"type": "document", "file_id": "D", "file_name": "a.pdf"})
-    r = _leave(env, files=["P", "D"])
+    r = _leave(env, files=[{"id": "P", "kind": "exam"}, {"id": "D", "kind": "permission"}])
     assert r["ok"] and r["notified"]
     assert env.bot.files == [("photo", "P"), ("doc", "D")]
     assert env.bot.msgs[-1][2].inline_keyboard[0][0].callback_data == f"attadm:ok:{r['id']}"
+    assert "جدول الاختبارات" in env.bot.captions[0] and "ورقة الإذن" in env.bot.captions[1]
+    assert "المرفقات: جدول الاختبارات، ورقة الإذن" in env.bot.msgs[-1][1]
     got = ta.get_request(r["id"])
     assert (got["name"], got["days"], got["status"], len(got["attachments"])) == ("ادريس", 2, "pending", 2)
     with pytest.raises(FormError):                         # طلب ثانٍ لنفس الأيام
@@ -162,9 +166,11 @@ def test_bad_leave_requests_are_refused(env):
     from miniapp.submit import remember_upload
     remember_upload(OTHER, {"type": "photo", "file_id": "X"})
     remember_upload(UID, {"type": "video", "file_id": "V"})
+    remember_upload(UID, {"type": "photo", "file_id": "P"})
     for over in ({"start": ""}, {"start": "2020-01-01"}, {"start": (env.today + timedelta(days=400)).isoformat()},
                  {"days": 0}, {"days": 31}, {"days": "٣"}, {"days": None}, {"days": -1}, {"reason": "ab"},
-                 {"files": ["X"]}, {"files": ["V"]}):
+                 {"files": [{"id": "X", "kind": "exam"}]}, {"files": [{"id": "V", "kind": "other"}]},
+                 {"files": ["P"]}, {"files": [{"id": "P", "kind": "zzz"}]}, {"files": {"id": "P"}}):
         with pytest.raises(FormError):
             _leave(env, **over)
     assert not ta.my_requests(UID) and not env.bot.msgs

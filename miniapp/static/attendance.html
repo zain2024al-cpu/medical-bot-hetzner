@@ -36,6 +36,12 @@ main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inse
 #days{margin-top:10px}
 #span{color:var(--text)}
 #done p{margin:0}
+#upBtns{display:grid;gap:8px}
+#upBtns .upbtn{min-height:54px;padding:10px 14px;justify-content:space-between}
+#tiles .tile{aspect-ratio:auto;height:112px;padding-bottom:26px}
+#tiles .tile img{height:calc(100% - 24px)}
+#tiles .kind{position:absolute;inset-inline:0;bottom:0;height:24px;line-height:24px;font-size:12px;color:var(--text);background:var(--sec)}
+#tiles .st{bottom:28px}
 </style>
 </head>
 <body>
@@ -63,7 +69,7 @@ main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inse
       <div class="f" id="f-days"><label class="l" for="days">عدد الأيام <span class="req">*</span></label>
         <div class="chips" id="dayChips"></div><input type="text" inputmode="numeric" maxlength="2" id="days" placeholder="أو اكتب العدد"><div class="emsg" id="daysErr"></div><div class="note" id="span"></div></div>
       <div class="f" id="f-reason"><label class="l" for="reason">السبب <span class="req">*</span></label><textarea id="reason" maxlength="1000" placeholder="مرض، ظرف عائلي، سفر…"></textarea><div class="emsg">اكتب سبب الإجازة</div></div>
-      <div class="f"><button type="button" class="upbtn" id="upBtn">إرفاق صورة أو ملف (اختياري)</button>
+      <div class="f"><label class="l">المرفقات (اختياري)</label><div id="upBtns"></div>
         <input type="file" id="fileInput" class="hidden" multiple accept="image/*,application/pdf">
         <div class="files" id="tiles"></div></div>
       <button type="button" class="act main" id="send">إرسال الطلب للإدارة</button>
@@ -165,14 +171,16 @@ function onDays(){
 $("days").addEventListener("input",onDays); $("start").addEventListener("change",onDays);
 $("reason").addEventListener("input",()=>$("f-reason").classList.remove("err"));
 
-let files=[], queue=Promise.resolve();
+let files=[], queue=Promise.resolve(), pickKind=null;
+const kindName=(k)=>S.leave.file_kinds.find(x=>x.key===k).label;
 function tiles(){
   $("tiles").replaceChildren(...files.map(f=>{
     const t=el("div","tile"+(f.status==="up"?" busy":""));
     if(f.url){ const i=el("img"); i.src=f.url; i.alt=f.name; t.append(i); } else t.append(el("div","ic","📄"),el("div","nm",f.name));
     const st=el("span","st"+(f.status==="bad"?" bad":""),f.status==="up"?"جاري الرفع":f.status==="ok"?"✓":"أعد المحاولة"); if(f.status==="bad") st.addEventListener("click",()=>upload(f));
     const x=el("button","rm","×"); x.type="button"; x.setAttribute("aria-label","حذف "+f.name); x.addEventListener("click",()=>{ files=files.filter(o=>o!==f); if(f.url) URL.revokeObjectURL(f.url); tiles(); });
-    t.append(st,x); return t; }));
+    t.append(st,x,el("div","kind",kindName(f.kind))); return t; }));
+  $("upBtns").querySelectorAll("i").forEach(i=>{ const n=files.filter(f=>f.kind===i.dataset.kind).length; i.textContent=n?"✓ "+n:"+"; });
 }
 async function upload(f){
   if(!files.includes(f)) return;
@@ -182,13 +190,16 @@ async function upload(f){
   catch(e){ f.status="bad"; toast(e instanceof TypeError?"انقطع الاتصال أثناء رفع "+f.name:e.message); }
   tiles();
 }
-$("upBtn").addEventListener("click",()=>$("fileInput").click());
+function uploadButtons(){
+  S.leave.file_kinds.forEach(k=>{ const b=el("button","upbtn"), i=el("i",null,"+"); i.style.fontStyle="normal"; i.dataset.kind=k.key; b.type="button"; b.append(el("span",null,k.label),i);
+    b.addEventListener("click",()=>{ pickKind=k.key; $("fileInput").click(); }); $("upBtns").append(b); });
+}
 $("fileInput").addEventListener("change",(e)=>{
   for(const blob of Array.from(e.target.files||[])){
     if(files.length>=S.leave.max_files){ toast("الحد الأقصى "+S.leave.max_files+" مرفقات"); break; }
     if(/^video\//.test(blob.type)){ toast("المرفقات صور أو ملفات فقط"); continue; }
     if(blob.size>20*1024*1024){ toast("«"+blob.name+"» أكبر من 20 ميغابايت"); continue; }
-    const f={blob,name:blob.name,status:"up",url:/^image\//.test(blob.type)?URL.createObjectURL(blob):null}; files.push(f); queue=queue.then(()=>upload(f));
+    const f={blob,kind:pickKind,name:blob.name,status:"up",url:/^image\//.test(blob.type)?URL.createObjectURL(blob):null}; files.push(f); queue=queue.then(()=>upload(f));
   }
   e.target.value=""; tiles();
 });
@@ -199,7 +210,7 @@ $("send").addEventListener("click",async()=>{
   if(files.some(f=>f.status!=="ok")){ toast(files.some(f=>f.status==="up")?"انتظر حتى يكتمل رفع المرفقات":"مرفق لم يُرفع. أعد المحاولة أو احذفه"); return; }
   const b=$("send"); b.disabled=true; b.textContent="جاري الإرسال…";
   try{
-    const r=await post("/api/attendance/leave",{start:$("start").value,days:n,reason,files:files.map(f=>f.id)});
+    const r=await post("/api/attendance/leave",{start:$("start").value,days:n,reason,files:files.map(f=>({id:f.id,kind:f.kind}))});
     $("doneText").textContent="طلب رقم "+r.id+": "+$("span").textContent+". "+(r.notified?"ستصلك رسالة عند الموافقة أو الرفض.":"تعذّر إشعار الإدارة تلقائياً، أبلغهم مباشرة.");
     toggleLeave(); files=[]; tiles(); $("days").value=""; $("reason").value=""; onDays(); $("done").classList.remove("hidden"); $("done").focus();
   }catch(e){ toast(e.message,6000); }
@@ -210,7 +221,7 @@ $("send").addEventListener("click",async()=>{
   if(!INIT){ $("loading").textContent="افتح هذه البطاقة من زر البوت داخل تيليجرام."; return; }
   try{ S=await api("/api/attendance"); }catch(e){ $("loading").textContent=e.message; return; }
   $("start").min=S.leave.min; $("start").max=S.leave.max; $("start").value=S.day; $("daysErr").textContent="اكتب عدداً من 1 إلى "+S.leave.max_days;
-  render(); $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
+  uploadButtons(); render(); $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
 })();
 </script>
 </body>
