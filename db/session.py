@@ -311,9 +311,19 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                           LIMIT 1
                       )
                   )
+                  AND (
+                      SELECT t.translator_id
+                      FROM translators t
+                      WHERE LOWER(TRIM(COALESCE(t.name, ''))) = LOWER(TRIM(COALESCE(users.full_name, '')))
+                      LIMIT 1
+                  ) NOT IN (SELECT translator_id + 1 FROM translators)
             """))
 
             # Then create platform user rows for remaining directory translators.
+            # ⚠️ إلا الأسماء بلا آيدي حقيقي: الاسم المضاف بلا آيدي يأخذ من SQLite
+            # «أكبر رقم + 1» (translator_id مفتاح أساسي)، فكان يُنشأ له هنا حساب
+            # معتمَد برقم وهمي ويظهر الشخص مرتين (سجل الصيانة 192). العلامة: الرقم
+            # الذي يسبقه مباشرة موجود في الدليل — لا يحدث بين آيديات حقيقية.
             conn.execute(text("""
                 INSERT INTO users (
                     tg_user_id, chat_id, full_name, role, status,
@@ -332,6 +342,7 @@ def _ensure_schema_compatibility(target_engine=None) -> None:
                   AND NOT EXISTS (
                       SELECT 1 FROM users u WHERE u.tg_user_id = t.translator_id
                   )
+                  AND t.translator_id NOT IN (SELECT translator_id + 1 FROM translators)
             """))
 
         logger.info("[db] schema compatibility check completed")

@@ -39,3 +39,15 @@ def test_lists_and_search_skip_accounts_without_telegram_id(SL, monkeypatch):
         text, kb = q.edits[-1]
         assert "العدد: 1" in text and "ادريس" not in str(kb.to_dict())
     assert [u.full_name for u in ns._users("all")] == ["Edress"]
+
+
+def test_startup_creates_no_account_for_name_without_real_id(SL, monkeypatch):
+    import db.session as dbs
+    with SL() as s:
+        s.add(TranslatorDirectory(translator_id=7345544036, name="ادريس")); s.commit()
+        s.add(TranslatorDirectory(translator_id=None, name="زين")); s.commit()      # الأدمن أضاف اسماً بلا آيدي
+        s.add(User(full_name="زين")); s.commit()
+        monkeypatch.setattr(dbs, "engine", s.get_bind())
+    dbs._ensure_schema_compatibility()
+    with SL() as s:
+        assert {(u.tg_user_id, u.full_name) for u in s.query(User)} == {(7345544036, "ادريس"), (None, "زين")}
