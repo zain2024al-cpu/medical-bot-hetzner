@@ -1872,14 +1872,11 @@ async def handle_translator_selection(update: Update, context: ContextTypes.DEFA
         report_id = context.user_data.get('edit_report_id')
         
         with SessionLocal() as s:
-            # البحث عن المترجم أو إنشاؤه
-            translator = s.query(Translator).filter_by(full_name=new_translator_name).first()
-            if not translator:
-                translator = Translator(full_name=new_translator_name)
-                s.add(translator)
-                s.commit()
-            
-            translator_id = translator.id
+            # ⚠️ من دليل المترجمين، ولا يُنشأ مستخدم هنا أبداً: كان يُنشئ حساباً
+            # وهمياً بلا آيدي تيليجرام باسم الدليل (فيظهر الشخص مرتين في «إدارة
+            # المستخدمين»)، ويكتب users.id بدل آيدي المترجم في التقرير.
+            from services.translators_service import resolve_translator_for_report
+            translator_id, new_translator_name = resolve_translator_for_report(s, new_translator_name)
             
             # تحديث التقرير
             report = s.query(Report).filter_by(id=report_id).first()

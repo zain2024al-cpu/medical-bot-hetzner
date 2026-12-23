@@ -107,7 +107,7 @@ def _users(kind: str):
     from db.models import User
     from db.session import SessionLocal
     with SessionLocal() as s:
-        base = s.query(User)
+        base = s.query(User).filter(User.tg_user_id.isnot(None))
         if kind in ("pending",):
             base = base.filter(User.is_approved.is_(False))
         elif kind in ("approved", "perm"):

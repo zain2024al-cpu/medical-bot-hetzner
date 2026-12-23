@@ -229,7 +229,8 @@ async def start_user_management(update: Update, context: ContextTypes.DEFAULT_TY
 async def _render_list(query, kind: str, page: int):
     per_page = 10
     with SessionLocal() as s:
-        base = s.query(Translator)
+        # بلا آيدي تيليجرام = صفّ وهمي قديم (سجل الصيانة 192) لا حساب شخص
+        base = s.query(Translator).filter(Translator.tg_user_id.isnot(None))
 
         if kind == "pending":
             base = base.filter(Translator.is_approved.is_(False))
@@ -264,7 +265,8 @@ async def _render_perm_list(query, page: int):
     """
     per_page = 10
     with SessionLocal() as s:
-        base = s.query(Translator).filter(Translator.is_approved.is_(True))
+        base = s.query(Translator).filter(Translator.is_approved.is_(True),
+                                          Translator.tg_user_id.isnot(None))
 
         total = int(base.with_entities(func.count(Translator.id)).scalar() or 0)
         total_pages = max(1, (total + per_page - 1) // per_page)
