@@ -299,7 +299,7 @@ def test_schema_compatibility_adds_missing_legacy_user_columns():
             "INSERT INTO translators (translator_id, name) VALUES (9000093, 'Legacy Directory User')"
         ))
         conn.execute(text(
-            "INSERT INTO translators (translator_id, name) VALUES (9000094, 'Existing Legacy User')"
+            "INSERT INTO translators (translator_id, name) VALUES (9000194, 'Existing Legacy User')"
         ))
 
     _db_session._ensure_schema_compatibility(legacy_engine)
@@ -328,8 +328,8 @@ def test_schema_compatibility_adds_missing_legacy_user_columns():
             "FROM users WHERE full_name = 'Existing Legacy User'"
         )).fetchone()
         assert repaired is not None
-        assert repaired[0] == 9000094
-        assert repaired[1] == 9000094
+        assert repaired[0] == 9000194
+        assert repaired[1] == 9000194
         assert repaired[2] == 1
     print("schema compatibility adds missing legacy user columns OK")
 
