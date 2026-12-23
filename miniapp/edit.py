@@ -298,12 +298,11 @@ def _settle_plans(tmp: dict, values: dict, old: dict, old_summary: str, same_pat
             p["old_has_sessions"] = plan.get("cycle_has_sessions")
 
 
-async def submit_edit(application, tg_id: int, payload: dict) -> dict:
+def build_edit_tmp(tg_id: int, payload: dict) -> dict:
+    """report_tmp للتعديل (للحفظ وللمعاينة) أو FormError."""
     import db.session as dbs
-    from bot.handlers.user.user_reports_add_new_system.flows.shared import save_report_to_database
-    from bot.handlers.user.user_reports_edit import handle_republish
     from miniapp import data as md
-    from miniapp.submit import _Query, build_report_tmp
+    from miniapp.submit import build_report_tmp
 
     try:
         report_id = int(payload.get("edit_id"))
@@ -327,7 +326,16 @@ async def submit_edit(application, tg_id: int, payload: dict) -> dict:
     if tmp.get("translator_name", "") == original.translator_name:
         keep += ["translator_id", "translator_name"]
     tmp.update(_edit_report_id=report_id, _edit_keep=keep)
+    return tmp
 
+
+async def submit_edit(application, tg_id: int, payload: dict) -> dict:
+    from bot.handlers.user.user_reports_add_new_system.flows.shared import save_report_to_database
+    from bot.handlers.user.user_reports_edit import handle_republish
+    from miniapp.submit import _Query
+
+    tmp = build_edit_tmp(tg_id, payload)
+    report_id = tmp["_edit_report_id"]
     out: list[str] = []
     query = _Query(application.bot, tg_id, out)
     ctx = SimpleNamespace(user_data={"report_tmp": tmp, "_user_id": tg_id}, bot=application.bot)

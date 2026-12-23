@@ -202,6 +202,24 @@ async def submit(request):
     return web.json_response(result, status=200 if result.get("ok") else 500)
 
 
+async def preview(request):
+    """نص التقرير كما سيظهر في المجموعة — لا يحفظ ولا يرسل شيئاً."""
+    from miniapp.submit import preview as do_preview
+    uid = _user(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        raise web.HTTPBadRequest(text="bad json")
+    try:
+        result = await do_preview(uid, payload)
+    except FormError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    except Exception:
+        logger.exception("[miniapp] preview failed uid=%s", uid)
+        return web.json_response({"ok": False, "error": "تعذّرت المعاينة، حاول مرة أخرى"}, status=500)
+    return web.json_response(result, status=200 if result["ok"] else 500)
+
+
 @web.middleware
 async def _compress(request, handler):
     """gzip للصفحة والبيانات — ثلث الحجم على شبكات الجوال البطيئة."""
@@ -221,6 +239,7 @@ def build_app(tg_application) -> web.Application:
     app.router.add_get("/api/plans", plans)
     app.router.add_get("/api/report", report)
     app.router.add_post("/api/submit", submit)
+    app.router.add_post("/api/preview", preview)
     app.router.add_post("/api/upload", upload)
     return app
 

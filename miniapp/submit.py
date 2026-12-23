@@ -138,6 +138,8 @@ class _Msg:
 
     async def reply_text(self, text, **kw):
         self._out.append(text)
+        if self._bot is None:                # معاينة: لا يصل المترجم شيء
+            return None
         try:
             return await self._bot.send_message(self.chat_id, text, **kw)
         except Exception:
@@ -180,3 +182,28 @@ async def submit(application, tg_id: int, payload: dict) -> dict:
         return await submit_edit(application, tg_id, payload)
     report_tmp = build_report_tmp(payload, tg_id)
     return await save(application.bot, tg_id, report_tmp)
+
+
+def _as_shown(text: str) -> str:
+    """نص البطاقة كما يظهر في المجموعة: بلا علامات التنسيق وبلا شرطات الهروب."""
+    return re.sub(r"\\([_*`\[])|\*", lambda m: m.group(1) or "", text)
+
+
+async def preview(tg_id: int, payload: dict) -> dict:
+    """نص رسالة المجموعة كما سيُنشر — بمسار النشر نفسه، بلا حفظ ولا إرسال."""
+    from bot.handlers.user.user_reports_add_new_system.flows.shared import (
+        save_report_to_database,
+    )
+    from services.broadcast_service import format_report_message
+    if payload.get("edit_id"):
+        from miniapp.edit import build_edit_tmp
+        tmp = build_edit_tmp(tg_id, payload)
+    else:
+        tmp = build_report_tmp(payload, tg_id)
+    tmp["_preview"] = True
+    ctx = SimpleNamespace(user_data={"report_tmp": tmp, "_user_id": tg_id}, bot=None)
+    await save_report_to_database(_Query(None, tg_id, []), ctx, tmp["current_flow"])
+    data = ctx.user_data.get("_preview_data")
+    if not data:
+        return {"ok": False, "error": "تعذّرت المعاينة، حاول مرة أخرى"}
+    return {"ok": True, "text": _as_shown(format_report_message(data))}

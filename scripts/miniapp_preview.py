@@ -90,6 +90,19 @@ async def submit(r):
                               "message": "معاينة فقط — لم يُحفظ شيء"})
 
 
+async def preview(r):
+    """نص تقريبي للشكل فقط — النص الحقيقي من miniapp/submit.py::preview."""
+    p = await r.json()
+    v = p.get("values") or {}
+    line = "━" * 20
+    body = "\n\n".join(f"{k}: {x}" for k, x in v.items() if isinstance(x, str))
+    return web.json_response({"ok": True, "text": "\n".join([
+        "✏️ تقرير معدل" if p.get("edit_id") else "🆕 تقرير جديد", "", "📅🕐 التاريخ: الخميس 24 ديسمبر 2026 - 10:30 صباحاً", "",
+        f"👤 اسم المريض: {(p.get('patient') or {}).get('name')}", f"🏥 المستشفى: {p.get('hospital')}",
+        f"🏷️ القسم: {p.get('department')}", f"👨‍⚕️ اسم الطبيب: {p.get('doctor')}", f"📌 نوع الإجراء: {p.get('action')}",
+        "", line, "", body, "", line, "", f"👨‍⚕️ المترجم: {p.get('translator')}"])})
+
+
 async def upload(r):
     import asyncio, uuid
     part = await (await r.multipart()).next()
@@ -110,6 +123,7 @@ app.router.add_get("/api/doctors", docs)
 app.router.add_get("/api/plans", plans)
 app.router.add_get("/api/report", report)
 app.router.add_post("/api/submit", submit)
+app.router.add_post("/api/preview", preview)
 app.router.add_post("/api/upload", upload)
 
 if __name__ == "__main__":

@@ -1090,6 +1090,315 @@ async def handle_report_selection(update: Update, context: ContextTypes.DEFAULT_
             logger.debug("تم تجاهل استثناء في handle_report_selection", exc_info=True)
         return ConversationHandler.END
 
+def republish_data(s, report) -> dict:
+    """بيانات بطاقة المجموعة لتقرير معدَّل — لإعادة النشر ولمعاينة البطاقة معاً."""
+    import logging
+    logger = logging.getLogger(__name__)
+    report_id = report.id
+
+    # جلب البيانات الكاملة
+    patient = s.query(Patient).filter_by(id=report.patient_id).first()
+    hospital = s.query(Hospital).filter_by(id=report.hospital_id).first()
+    department = s.query(Department).filter_by(id=report.department_id).first() if report.department_id else None
+    doctor = s.query(Doctor).filter_by(id=report.doctor_id).first() if report.doctor_id else None
+    
+    # ✅ استخدام اسم المترجم المحفوظ في التقرير، وإذا لم يكن موجوداً نجلبه من جدول Translator
+    translator_name = report.translator_name
+    if not translator_name and report.translator_id:
+        translator = s.query(Translator).filter_by(id=report.translator_id).first()
+        translator_name = translator.full_name if translator else 'غير محدد'
+    translator_name = translator_name or 'غير محدد'
+    
+    # تجهيز بيانات البث - جميع الحقول
+    followup_display = 'لا يوجد'
+    if report.followup_date:
+        followup_display = report.followup_date.strftime('%Y-%m-%d')
+        if report.followup_time:
+            time_12h = format_time_12h(report.followup_time)
+            followup_display += f" - {time_12h}"
+    
+    # ✅ استخراج tests من medications أو notes إذا كان medical_action = "استشارة جديدة"
+    # ✅ أو من doctor_decision إذا كان يحتوي على "الفحوصات المطلوبة"
+    tests_value = ''
+    if report.medical_action == 'استشارة جديدة':
+        # ✅ محاولة استخراج من medications أولاً (حيث يتم حفظ tests لـ new_consult عند الإنشاء)
+        if report.medications and str(report.medications).strip():
+            tests_value = str(report.medications).strip()
+        # ✅ محاولة استخراج من notes (حيث يتم حفظ tests عند التعديل بعد النشر)
+        elif report.notes and str(report.notes).strip():
+            tests_value = str(report.notes).strip()
+        # ✅ محاولة استخراج من doctor_decision إذا لم يكن موجوداً في medications أو notes
+        elif report.doctor_decision and 'الفحوصات المطلوبة:' in str(report.doctor_decision):
+            try:
+                parts = str(report.doctor_decision).split('الفحوصات المطلوبة:', 1)
+                if len(parts) > 1:
+                    tests_value = parts[1].strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+        logger.info(f"✅ استخراج tests لتقرير 'استشارة جديدة' #{report_id}: tests_value='{tests_value[:50] if tests_value else 'فارغ'}...'")
+    elif report.medical_action == 'استشارة مع قرار عملية':
+        # محاولة استخراج من doctor_decision
+        if report.doctor_decision and 'الفحوصات المطلوبة:' in str(report.doctor_decision):
+            try:
+                parts = str(report.doctor_decision).split('الفحوصات المطلوبة:', 1)
+                if len(parts) > 1:
+                    tests_value = parts[1].strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+
+    # ✅ استخراج الحقول الخاصة من doctor_decision بناءً على نوع الإجراء
+    operation_details = ''
+    operation_name_en = ''
+    therapy_details = ''
+    device_details = ''
+    admission_reason = ''
+    admission_summary = ''
+    success_rate = ''
+    benefit_rate = ''
+    emergency_admission_notes = ''
+    emergency_admission_type = ''
+    extracted_notes = report.notes or ''
+
+    doctor_decision_text = report.doctor_decision or ''
+
+    if report.medical_action == 'عملية':
+        # استخراج تفاصيل العملية واسم العملية والملاحظات
+        if 'تفاصيل العملية:' in doctor_decision_text:
+            try:
+                parts = doctor_decision_text.split('تفاصيل العملية:', 1)
+                if len(parts) > 1:
+                    rest = parts[1]
+                    if 'اسم العملية بالإنجليزي:' in rest:
+                        operation_details = rest.split('اسم العملية بالإنجليزي:')[0].strip()
+                        rest2 = rest.split('اسم العملية بالإنجليزي:', 1)[1]
+                        if 'ملاحظات:' in rest2:
+                            operation_name_en = rest2.split('ملاحظات:')[0].strip()
+                            extracted_notes = rest2.split('ملاحظات:', 1)[1].strip()
+                        else:
+                            operation_name_en = rest2.strip()
+                    else:
+                        operation_details = rest.strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+
+    elif report.medical_action in ['علاج طبيعي', 'علاج طبيعي وإعادة تأهيل']:
+        # استخراج تفاصيل الجلسة - يدعم عدة صيغ
+        if 'تفاصيل جلسة العلاج الطبيعي:' in doctor_decision_text:
+            try:
+                therapy_details = doctor_decision_text.split('تفاصيل جلسة العلاج الطبيعي:', 1)[1].strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+        elif 'تفاصيل الجلسة:' in doctor_decision_text:
+            try:
+                therapy_details = doctor_decision_text.split('تفاصيل الجلسة:', 1)[1].strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+        elif doctor_decision_text and doctor_decision_text.strip():
+            # إذا لم يكن هناك تنسيق، استخدم القيمة كاملة
+            therapy_details = doctor_decision_text.strip()
+
+    elif report.medical_action == 'أجهزة تعويضية':
+        # استخراج تفاصيل الجهاز
+        if 'تفاصيل الجهاز:' in doctor_decision_text:
+            try:
+                device_details = doctor_decision_text.split('تفاصيل الجهاز:', 1)[1].strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+
+    elif report.medical_action == 'ترقيد':
+        # استخراج سبب الرقود
+        if 'سبب الرقود:' in doctor_decision_text:
+            try:
+                parts = doctor_decision_text.split('سبب الرقود:', 1)
+                if len(parts) > 1:
+                    rest = parts[1]
+                    if 'رقم الغرفة:' in rest:
+                        admission_reason = rest.split('رقم الغرفة:')[0].strip()
+                    elif 'ملاحظات:' in rest:
+                        admission_reason = rest.split('ملاحظات:')[0].strip()
+                    else:
+                        admission_reason = rest.strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+
+    elif report.medical_action == 'خروج من المستشفى':
+        # استخراج ملخص الرقود أو تفاصيل العملية
+        if 'ملخص الرقود:' in doctor_decision_text:
+            try:
+                admission_summary = doctor_decision_text.split('ملخص الرقود:', 1)[1].strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+        elif 'تفاصيل العملية:' in doctor_decision_text:
+            try:
+                parts = doctor_decision_text.split('تفاصيل العملية:', 1)
+                if len(parts) > 1:
+                    rest = parts[1]
+                    if 'اسم العملية بالإنجليزي:' in rest:
+                        operation_details = rest.split('اسم العملية بالإنجليزي:')[0].strip()
+                        operation_name_en = rest.split('اسم العملية بالإنجليزي:', 1)[1].strip()
+                    else:
+                        operation_details = rest.strip()
+            except Exception:
+                logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
+
+    # ✅ استخراج حقول استشارة مع قرار عملية
+    elif report.medical_action == 'استشارة مع قرار عملية':
+        success_rate = ''
+        benefit_rate = ''
+        try:
+            sections = doctor_decision_text.split('\n\n')
+            for section in sections:
+                section = section.strip()
+                if section.startswith('اسم العملية بالإنجليزي:'):
+                    operation_name_en = section.replace('اسم العملية بالإنجليزي:', '', 1).strip()
+                elif section.startswith('نسبة نجاح العملية:'):
+                    success_rate = section.replace('نسبة نجاح العملية:', '', 1).strip()
+                elif section.startswith('نسبة الاستفادة من العملية:'):
+                    benefit_rate = section.replace('نسبة الاستفادة من العملية:', '', 1).strip()
+        except Exception as e:
+            logger.warning(f"⚠️ فشل استخراج حقول استشارة مع قرار عملية (republish): {e}")
+
+    # ✅ استخراج حقول الطوارئ الإضافية (ملاحظات الرقود/نوع الترقيد/
+    # تفاصيل العملية) — محفوظة داخل doctor_decision منذ الإنشاء
+    # (انظر flows/shared.py) لأنه لا أعمدة مخصصة لها في Report.
+    elif report.medical_action == 'طوارئ':
+        if 'ملاحظات الرقود:' in doctor_decision_text:
+            try:
+                rest = doctor_decision_text.split('ملاحظات الرقود:', 1)[1]
+                if 'نوع الترقيد:' in rest:
+                    emergency_admission_notes = rest.split('نوع الترقيد:')[0].strip()
+                    emergency_admission_type = rest.split('نوع الترقيد:', 1)[1].strip()
+                else:
+                    emergency_admission_notes = rest.strip()
+            except Exception as e:
+                logger.warning(f"⚠️ فشل استخراج ملاحظات الرقود (republish): {e}")
+        if 'تفاصيل العملية:' in doctor_decision_text:
+            try:
+                operation_details = doctor_decision_text.split('تفاصيل العملية:', 1)[1].strip()
+            except Exception as e:
+                logger.warning(f"⚠️ فشل استخراج تفاصيل عملية الطوارئ (republish): {e}")
+
+    # ✅ المسارات التي تحفظ البيانات مباشرة في الحقول (لا تحتاج استخراج)
+    # - استشارة جديدة (new_consult): complaint_text, diagnosis, decision
+    # - متابعة (followup): complaint_text, diagnosis, decision
+    # - طوارئ (emergency): complaint_text, diagnosis, decision, case_status
+    # - استشارة مع قرار عملية (surgery_consult): diagnosis, decision (في doctor_decision)
+    # - استشارة أخيرة (final_consult): diagnosis, decision, recommendations
+    # - تأجيل موعد (appointment_reschedule): app_reschedule_reason (حقل مباشر)
+    # - أشعة وفحوصات (radiology): radiology_type, radiology_delivery_date (حقول مباشرة)
+
+    # استخراج decision من doctor_decision للمسارات التي تحتاجه
+    extracted_decision_for_broadcast = ''
+    dd = report.doctor_decision or ''
+    action = report.medical_action or ''
+    if action in ['استشارة جديدة', 'متابعة', 'متابعة في الرقود', 'مراجعة / عودة دورية', 'طوارئ', 'استشارة أخيرة', 'استشارة التخدير']:
+        if 'قرار الطبيب:' in dd:
+            extracted_decision_for_broadcast = _first_segment(dd.split('قرار الطبيب:', 1)[1])
+        # ✅ نص حرّ بلا علامة «قرار الطبيب:» (تقارير تضرّرت سابقاً
+        # بالكتابة فوق العمود المركّب): نعرضه كما هو بدل إسقاطه.
+        # الشرط السابق كان يتحقق من عدم احتواء النص على كلمة
+        # «تفاصيل» — وهي كلمة شائعة جداً في القرارات الطبية، فكان
+        # أي قرار يذكرها يختفي من البطاقة نهائياً.
+        elif dd and not dd.lstrip().startswith(_DECISION_SEGMENT_PREFIXES):
+            extracted_decision_for_broadcast = dd.strip()
+    elif action == 'استشارة مع قرار عملية':
+        if 'قرار الطبيب:' in dd:
+            extracted_decision_for_broadcast = _first_segment(dd.split('قرار الطبيب:', 1)[1])
+
+    # ✅ بناء broadcast_data مع جميع الحقول المطلوبة
+    broadcast_data = {
+        'report_id': report_id,
+        'report_date': report.report_date.strftime('%Y-%m-%d %H:%M') if report.report_date else _ist_now().strftime('%Y-%m-%d %H:%M'),
+        'patient_name': patient.full_name if patient else 'غير معروف',
+        'hospital_name': hospital.name if hospital else 'غير معروف',
+        'department_name': department.name if department else 'غير محدد',
+        'doctor_name': doctor.full_name if doctor else 'لم يتم التحديد',
+        'medical_action': report.medical_action or 'غير محدد',
+        # ✅ إعادة النشر تحترم مجموعة القسم: مرضى تشناي → مجموعة
+        # تشناي (البطاقة والمرفقات)، ويُشتق من نوع المريض نفسه.
+        'target_group_id': _resolve_target_group_id(patient.patient_type if patient else None),
+        # الحقول النصية — doctor_decision فارغ لمنع التكرار في format_report_message
+        'complaint_text': report.complaint_text or '',
+        'complaint': report.complaint_text or '',
+        'diagnosis': report.diagnosis or '',
+        'doctor_decision': '',  # فارغ عمداً — القيم مستخرجة في حقول منفصلة أدناه
+        'decision': extracted_decision_for_broadcast,
+        'treatment_plan': report.treatment_plan or '',
+        'recommendations': report.treatment_plan or '',
+        'notes': report.notes or '',
+        'medications': report.medications or '',
+        'case_status': report.case_status or '',
+        # ✅ حقول الطوارئ الإضافية (ترقيد/عملية) — العمود المخصص
+        # (Phase 1/5) هو المصدر الأول الآن، النص المستخرَج أعلاه fallback
+        # فقط للتقارير القديمة (قبل توفر العمود، أو قبل الـ backfill).
+        'admission_notes': getattr(report, 'admission_notes', '') or emergency_admission_notes or '',
+        'admission_type': getattr(report, 'admission_type', '') or emergency_admission_type or '',
+        # ✅ موعد العودة
+        'followup_date': followup_display if followup_display and followup_display != 'لا يوجد' else '',
+        'followup_time': report.followup_time or '',
+        'followup_reason': report.followup_reason or '',
+        # ✅ حقول خاصة - استخدام القيم المستخرجة من doctor_decision
+        'room_number': getattr(report, 'room_number', '') or '',
+        # ✅ العمود المخصص (Phase 1/5) هو المصدر الأول — النص المستخرَج
+        # من doctor_decision أعلاه fallback فقط للتقارير القديمة.
+        'operation_name_en': getattr(report, 'operation_name_en', '') or operation_name_en or '',
+        'operation_details': getattr(report, 'operation_details', '') or operation_details or '',
+        'success_rate': getattr(report, 'success_rate', '') or (success_rate if report.medical_action == 'استشارة مع قرار عملية' else '') or '',
+        'benefit_rate': getattr(report, 'benefit_rate', '') or (benefit_rate if report.medical_action == 'استشارة مع قرار عملية' else '') or '',
+        # ✅ حقول الفحوصات (مهمة لاستشارة جديدة)
+        'tests': tests_value,
+        # ✅ حقول تأجيل الموعد
+        'app_reschedule_reason': getattr(report, 'app_reschedule_reason', '') or '',
+        'app_reschedule_return_date': getattr(report, 'app_reschedule_return_date', '') or '',
+        'app_reschedule_return_reason': getattr(report, 'app_reschedule_return_reason', '') or '',
+        # ✅ حقول الأشعة
+        'radiology_type': getattr(report, 'radiology_type', '') or '',
+        'radiology_delivery_date': getattr(report, 'radiology_delivery_date', '') or '',
+        # ✅ حقول العلاج الطبيعي - العمود المخصص أولاً
+        'therapy_details': getattr(report, 'therapy_details', '') or therapy_details or '',
+        # ✅ حقول الأجهزة التعويضية - العمود المخصص أولاً
+        'device_details': getattr(report, 'device_details', '') or device_details or '',
+        # ✅ حقول الخروج - العمود المخصص أولاً
+        'discharge_type': getattr(report, 'discharge_type', '') or '',
+        'admission_summary': getattr(report, 'admission_summary', '') or admission_summary or '',
+        # ✅ حقول الترقيد - العمود المخصص أولاً
+        'admission_reason': getattr(report, 'admission_reason', '') or admission_reason or '',
+        # ✅ حقول العلاج الإشعاعي
+        'radiation_therapy_type': getattr(report, 'radiation_therapy_type', '') or '',
+        'radiation_therapy_session_number': getattr(report, 'radiation_therapy_session_number', '') or '',
+        'radiation_therapy_remaining': getattr(report, 'radiation_therapy_remaining', '') or '',
+        'radiation_therapy_recommendations': getattr(report, 'radiation_therapy_recommendations', '') or getattr(report, 'notes', '') or '',
+        'radiation_therapy_return_date': getattr(report, 'radiation_therapy_return_date', '') or '',
+        'radiation_therapy_return_reason': getattr(report, 'radiation_therapy_return_reason', '') or '',
+        'radiation_therapy_final_notes': getattr(report, 'radiation_therapy_final_notes', '') or '',
+        'radiation_therapy_completed': getattr(report, 'radiation_therapy_completed', False) or False,
+        # ✅ حقول جلسات العلاج (كيماوي/موجّه/مناعي/غسيل الكلى) — كانت
+        # مفقودة تماماً من إعادة النشر بعد التعديل، فتختفي خطة العلاج
+        # (عدد الجلسات/الجلسة الحالية) من البطاقة رغم بقائها محفوظة
+        # في قاعدة البيانات.
+        'treatment_plan_summary': getattr(report, 'treatment_plan_summary', '') or '',
+        # ✅ رقم الجلسة ضمن الدورة — الكيماوي فقط، نفس سبب
+        # treatment_plan_summary أعلاه بالضبط (كان سيختفي من البطاقة
+        # عند إعادة النشر بعد التعديل رغم بقائه محفوظاً في القاعدة).
+        'chemo_session_number': getattr(report, 'chemo_session_number', None),
+        # ✅ حقول المناظير — نفس السبب أعلاه.
+        'endoscopy_type': getattr(report, 'endoscopy_type', '') or '',
+        'endoscopy_result': getattr(report, 'endoscopy_result', '') or '',
+        'endoscopy_procedures': getattr(report, 'endoscopy_procedures', '') or '',
+        # ✅ حقول 🫁 معاملة الزراعة — نفس السبب أعلاه.
+        'transplant_type': getattr(report, 'transplant_type', '') or '',
+        'transplant_parties': getattr(report, 'transplant_parties', '') or '',
+        'transplant_details': getattr(report, 'transplant_details', '') or '',
+        # ✅ المترجم - استخدام الاسم المحفوظ في التقرير
+        'translator_name': translator_name,
+        # ✅ حالة التقرير الطبي الورقي
+        'no_paper_report_reason': getattr(report, 'no_paper_report_reason', '') or '',
+        'has_paper_report': getattr(report, 'has_paper_report', None),
+        'is_edit': True  # علامة أن هذا تقرير معدل
+    }
+    return broadcast_data
+
+
 async def handle_republish(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """إعادة نشر التقرير بعد التعديل"""
     import logging
@@ -1121,306 +1430,7 @@ async def handle_republish(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 await _reply("⚠️ **خطأ:** لم يتم العثور على التقرير", parse_mode=ParseMode.MARKDOWN)
                 return ConversationHandler.END
 
-            # جلب البيانات الكاملة
-            patient = s.query(Patient).filter_by(id=report.patient_id).first()
-            hospital = s.query(Hospital).filter_by(id=report.hospital_id).first()
-            department = s.query(Department).filter_by(id=report.department_id).first() if report.department_id else None
-            doctor = s.query(Doctor).filter_by(id=report.doctor_id).first() if report.doctor_id else None
-            
-            # ✅ استخدام اسم المترجم المحفوظ في التقرير، وإذا لم يكن موجوداً نجلبه من جدول Translator
-            translator_name = report.translator_name
-            if not translator_name and report.translator_id:
-                translator = s.query(Translator).filter_by(id=report.translator_id).first()
-                translator_name = translator.full_name if translator else 'غير محدد'
-            translator_name = translator_name or 'غير محدد'
-            
-            # تجهيز بيانات البث - جميع الحقول
-            followup_display = 'لا يوجد'
-            if report.followup_date:
-                followup_display = report.followup_date.strftime('%Y-%m-%d')
-                if report.followup_time:
-                    time_12h = format_time_12h(report.followup_time)
-                    followup_display += f" - {time_12h}"
-            
-            # ✅ استخراج tests من medications أو notes إذا كان medical_action = "استشارة جديدة"
-            # ✅ أو من doctor_decision إذا كان يحتوي على "الفحوصات المطلوبة"
-            tests_value = ''
-            if report.medical_action == 'استشارة جديدة':
-                # ✅ محاولة استخراج من medications أولاً (حيث يتم حفظ tests لـ new_consult عند الإنشاء)
-                if report.medications and str(report.medications).strip():
-                    tests_value = str(report.medications).strip()
-                # ✅ محاولة استخراج من notes (حيث يتم حفظ tests عند التعديل بعد النشر)
-                elif report.notes and str(report.notes).strip():
-                    tests_value = str(report.notes).strip()
-                # ✅ محاولة استخراج من doctor_decision إذا لم يكن موجوداً في medications أو notes
-                elif report.doctor_decision and 'الفحوصات المطلوبة:' in str(report.doctor_decision):
-                    try:
-                        parts = str(report.doctor_decision).split('الفحوصات المطلوبة:', 1)
-                        if len(parts) > 1:
-                            tests_value = parts[1].strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-                logger.info(f"✅ استخراج tests لتقرير 'استشارة جديدة' #{report_id}: tests_value='{tests_value[:50] if tests_value else 'فارغ'}...'")
-            elif report.medical_action == 'استشارة مع قرار عملية':
-                # محاولة استخراج من doctor_decision
-                if report.doctor_decision and 'الفحوصات المطلوبة:' in str(report.doctor_decision):
-                    try:
-                        parts = str(report.doctor_decision).split('الفحوصات المطلوبة:', 1)
-                        if len(parts) > 1:
-                            tests_value = parts[1].strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-
-            # ✅ استخراج الحقول الخاصة من doctor_decision بناءً على نوع الإجراء
-            operation_details = ''
-            operation_name_en = ''
-            therapy_details = ''
-            device_details = ''
-            admission_reason = ''
-            admission_summary = ''
-            success_rate = ''
-            benefit_rate = ''
-            emergency_admission_notes = ''
-            emergency_admission_type = ''
-            extracted_notes = report.notes or ''
-
-            doctor_decision_text = report.doctor_decision or ''
-
-            if report.medical_action == 'عملية':
-                # استخراج تفاصيل العملية واسم العملية والملاحظات
-                if 'تفاصيل العملية:' in doctor_decision_text:
-                    try:
-                        parts = doctor_decision_text.split('تفاصيل العملية:', 1)
-                        if len(parts) > 1:
-                            rest = parts[1]
-                            if 'اسم العملية بالإنجليزي:' in rest:
-                                operation_details = rest.split('اسم العملية بالإنجليزي:')[0].strip()
-                                rest2 = rest.split('اسم العملية بالإنجليزي:', 1)[1]
-                                if 'ملاحظات:' in rest2:
-                                    operation_name_en = rest2.split('ملاحظات:')[0].strip()
-                                    extracted_notes = rest2.split('ملاحظات:', 1)[1].strip()
-                                else:
-                                    operation_name_en = rest2.strip()
-                            else:
-                                operation_details = rest.strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-
-            elif report.medical_action in ['علاج طبيعي', 'علاج طبيعي وإعادة تأهيل']:
-                # استخراج تفاصيل الجلسة - يدعم عدة صيغ
-                if 'تفاصيل جلسة العلاج الطبيعي:' in doctor_decision_text:
-                    try:
-                        therapy_details = doctor_decision_text.split('تفاصيل جلسة العلاج الطبيعي:', 1)[1].strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-                elif 'تفاصيل الجلسة:' in doctor_decision_text:
-                    try:
-                        therapy_details = doctor_decision_text.split('تفاصيل الجلسة:', 1)[1].strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-                elif doctor_decision_text and doctor_decision_text.strip():
-                    # إذا لم يكن هناك تنسيق، استخدم القيمة كاملة
-                    therapy_details = doctor_decision_text.strip()
-
-            elif report.medical_action == 'أجهزة تعويضية':
-                # استخراج تفاصيل الجهاز
-                if 'تفاصيل الجهاز:' in doctor_decision_text:
-                    try:
-                        device_details = doctor_decision_text.split('تفاصيل الجهاز:', 1)[1].strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-
-            elif report.medical_action == 'ترقيد':
-                # استخراج سبب الرقود
-                if 'سبب الرقود:' in doctor_decision_text:
-                    try:
-                        parts = doctor_decision_text.split('سبب الرقود:', 1)
-                        if len(parts) > 1:
-                            rest = parts[1]
-                            if 'رقم الغرفة:' in rest:
-                                admission_reason = rest.split('رقم الغرفة:')[0].strip()
-                            elif 'ملاحظات:' in rest:
-                                admission_reason = rest.split('ملاحظات:')[0].strip()
-                            else:
-                                admission_reason = rest.strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-
-            elif report.medical_action == 'خروج من المستشفى':
-                # استخراج ملخص الرقود أو تفاصيل العملية
-                if 'ملخص الرقود:' in doctor_decision_text:
-                    try:
-                        admission_summary = doctor_decision_text.split('ملخص الرقود:', 1)[1].strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-                elif 'تفاصيل العملية:' in doctor_decision_text:
-                    try:
-                        parts = doctor_decision_text.split('تفاصيل العملية:', 1)
-                        if len(parts) > 1:
-                            rest = parts[1]
-                            if 'اسم العملية بالإنجليزي:' in rest:
-                                operation_details = rest.split('اسم العملية بالإنجليزي:')[0].strip()
-                                operation_name_en = rest.split('اسم العملية بالإنجليزي:', 1)[1].strip()
-                            else:
-                                operation_details = rest.strip()
-                    except Exception:
-                        logger.debug("تم تجاهل استثناء في handle_republish", exc_info=True)
-
-            # ✅ استخراج حقول استشارة مع قرار عملية
-            elif report.medical_action == 'استشارة مع قرار عملية':
-                success_rate = ''
-                benefit_rate = ''
-                try:
-                    sections = doctor_decision_text.split('\n\n')
-                    for section in sections:
-                        section = section.strip()
-                        if section.startswith('اسم العملية بالإنجليزي:'):
-                            operation_name_en = section.replace('اسم العملية بالإنجليزي:', '', 1).strip()
-                        elif section.startswith('نسبة نجاح العملية:'):
-                            success_rate = section.replace('نسبة نجاح العملية:', '', 1).strip()
-                        elif section.startswith('نسبة الاستفادة من العملية:'):
-                            benefit_rate = section.replace('نسبة الاستفادة من العملية:', '', 1).strip()
-                except Exception as e:
-                    logger.warning(f"⚠️ فشل استخراج حقول استشارة مع قرار عملية (republish): {e}")
-
-            # ✅ استخراج حقول الطوارئ الإضافية (ملاحظات الرقود/نوع الترقيد/
-            # تفاصيل العملية) — محفوظة داخل doctor_decision منذ الإنشاء
-            # (انظر flows/shared.py) لأنه لا أعمدة مخصصة لها في Report.
-            elif report.medical_action == 'طوارئ':
-                if 'ملاحظات الرقود:' in doctor_decision_text:
-                    try:
-                        rest = doctor_decision_text.split('ملاحظات الرقود:', 1)[1]
-                        if 'نوع الترقيد:' in rest:
-                            emergency_admission_notes = rest.split('نوع الترقيد:')[0].strip()
-                            emergency_admission_type = rest.split('نوع الترقيد:', 1)[1].strip()
-                        else:
-                            emergency_admission_notes = rest.strip()
-                    except Exception as e:
-                        logger.warning(f"⚠️ فشل استخراج ملاحظات الرقود (republish): {e}")
-                if 'تفاصيل العملية:' in doctor_decision_text:
-                    try:
-                        operation_details = doctor_decision_text.split('تفاصيل العملية:', 1)[1].strip()
-                    except Exception as e:
-                        logger.warning(f"⚠️ فشل استخراج تفاصيل عملية الطوارئ (republish): {e}")
-
-            # ✅ المسارات التي تحفظ البيانات مباشرة في الحقول (لا تحتاج استخراج)
-            # - استشارة جديدة (new_consult): complaint_text, diagnosis, decision
-            # - متابعة (followup): complaint_text, diagnosis, decision
-            # - طوارئ (emergency): complaint_text, diagnosis, decision, case_status
-            # - استشارة مع قرار عملية (surgery_consult): diagnosis, decision (في doctor_decision)
-            # - استشارة أخيرة (final_consult): diagnosis, decision, recommendations
-            # - تأجيل موعد (appointment_reschedule): app_reschedule_reason (حقل مباشر)
-            # - أشعة وفحوصات (radiology): radiology_type, radiology_delivery_date (حقول مباشرة)
-
-            # استخراج decision من doctor_decision للمسارات التي تحتاجه
-            extracted_decision_for_broadcast = ''
-            dd = report.doctor_decision or ''
-            action = report.medical_action or ''
-            if action in ['استشارة جديدة', 'متابعة', 'متابعة في الرقود', 'مراجعة / عودة دورية', 'طوارئ', 'استشارة أخيرة', 'استشارة التخدير']:
-                if 'قرار الطبيب:' in dd:
-                    extracted_decision_for_broadcast = _first_segment(dd.split('قرار الطبيب:', 1)[1])
-                # ✅ نص حرّ بلا علامة «قرار الطبيب:» (تقارير تضرّرت سابقاً
-                # بالكتابة فوق العمود المركّب): نعرضه كما هو بدل إسقاطه.
-                # الشرط السابق كان يتحقق من عدم احتواء النص على كلمة
-                # «تفاصيل» — وهي كلمة شائعة جداً في القرارات الطبية، فكان
-                # أي قرار يذكرها يختفي من البطاقة نهائياً.
-                elif dd and not dd.lstrip().startswith(_DECISION_SEGMENT_PREFIXES):
-                    extracted_decision_for_broadcast = dd.strip()
-            elif action == 'استشارة مع قرار عملية':
-                if 'قرار الطبيب:' in dd:
-                    extracted_decision_for_broadcast = _first_segment(dd.split('قرار الطبيب:', 1)[1])
-
-            # ✅ بناء broadcast_data مع جميع الحقول المطلوبة
-            broadcast_data = {
-                'report_id': report_id,
-                'report_date': report.report_date.strftime('%Y-%m-%d %H:%M') if report.report_date else _ist_now().strftime('%Y-%m-%d %H:%M'),
-                'patient_name': patient.full_name if patient else 'غير معروف',
-                'hospital_name': hospital.name if hospital else 'غير معروف',
-                'department_name': department.name if department else 'غير محدد',
-                'doctor_name': doctor.full_name if doctor else 'لم يتم التحديد',
-                'medical_action': report.medical_action or 'غير محدد',
-                # ✅ إعادة النشر تحترم مجموعة القسم: مرضى تشناي → مجموعة
-                # تشناي (البطاقة والمرفقات)، ويُشتق من نوع المريض نفسه.
-                'target_group_id': _resolve_target_group_id(patient.patient_type if patient else None),
-                # الحقول النصية — doctor_decision فارغ لمنع التكرار في format_report_message
-                'complaint_text': report.complaint_text or '',
-                'complaint': report.complaint_text or '',
-                'diagnosis': report.diagnosis or '',
-                'doctor_decision': '',  # فارغ عمداً — القيم مستخرجة في حقول منفصلة أدناه
-                'decision': extracted_decision_for_broadcast,
-                'treatment_plan': report.treatment_plan or '',
-                'recommendations': report.treatment_plan or '',
-                'notes': report.notes or '',
-                'medications': report.medications or '',
-                'case_status': report.case_status or '',
-                # ✅ حقول الطوارئ الإضافية (ترقيد/عملية) — العمود المخصص
-                # (Phase 1/5) هو المصدر الأول الآن، النص المستخرَج أعلاه fallback
-                # فقط للتقارير القديمة (قبل توفر العمود، أو قبل الـ backfill).
-                'admission_notes': getattr(report, 'admission_notes', '') or emergency_admission_notes or '',
-                'admission_type': getattr(report, 'admission_type', '') or emergency_admission_type or '',
-                # ✅ موعد العودة
-                'followup_date': followup_display if followup_display and followup_display != 'لا يوجد' else '',
-                'followup_time': report.followup_time or '',
-                'followup_reason': report.followup_reason or '',
-                # ✅ حقول خاصة - استخدام القيم المستخرجة من doctor_decision
-                'room_number': getattr(report, 'room_number', '') or '',
-                # ✅ العمود المخصص (Phase 1/5) هو المصدر الأول — النص المستخرَج
-                # من doctor_decision أعلاه fallback فقط للتقارير القديمة.
-                'operation_name_en': getattr(report, 'operation_name_en', '') or operation_name_en or '',
-                'operation_details': getattr(report, 'operation_details', '') or operation_details or '',
-                'success_rate': getattr(report, 'success_rate', '') or (success_rate if report.medical_action == 'استشارة مع قرار عملية' else '') or '',
-                'benefit_rate': getattr(report, 'benefit_rate', '') or (benefit_rate if report.medical_action == 'استشارة مع قرار عملية' else '') or '',
-                # ✅ حقول الفحوصات (مهمة لاستشارة جديدة)
-                'tests': tests_value,
-                # ✅ حقول تأجيل الموعد
-                'app_reschedule_reason': getattr(report, 'app_reschedule_reason', '') or '',
-                'app_reschedule_return_date': getattr(report, 'app_reschedule_return_date', '') or '',
-                'app_reschedule_return_reason': getattr(report, 'app_reschedule_return_reason', '') or '',
-                # ✅ حقول الأشعة
-                'radiology_type': getattr(report, 'radiology_type', '') or '',
-                'radiology_delivery_date': getattr(report, 'radiology_delivery_date', '') or '',
-                # ✅ حقول العلاج الطبيعي - العمود المخصص أولاً
-                'therapy_details': getattr(report, 'therapy_details', '') or therapy_details or '',
-                # ✅ حقول الأجهزة التعويضية - العمود المخصص أولاً
-                'device_details': getattr(report, 'device_details', '') or device_details or '',
-                # ✅ حقول الخروج - العمود المخصص أولاً
-                'discharge_type': getattr(report, 'discharge_type', '') or '',
-                'admission_summary': getattr(report, 'admission_summary', '') or admission_summary or '',
-                # ✅ حقول الترقيد - العمود المخصص أولاً
-                'admission_reason': getattr(report, 'admission_reason', '') or admission_reason or '',
-                # ✅ حقول العلاج الإشعاعي
-                'radiation_therapy_type': getattr(report, 'radiation_therapy_type', '') or '',
-                'radiation_therapy_session_number': getattr(report, 'radiation_therapy_session_number', '') or '',
-                'radiation_therapy_remaining': getattr(report, 'radiation_therapy_remaining', '') or '',
-                'radiation_therapy_recommendations': getattr(report, 'radiation_therapy_recommendations', '') or getattr(report, 'notes', '') or '',
-                'radiation_therapy_return_date': getattr(report, 'radiation_therapy_return_date', '') or '',
-                'radiation_therapy_return_reason': getattr(report, 'radiation_therapy_return_reason', '') or '',
-                'radiation_therapy_final_notes': getattr(report, 'radiation_therapy_final_notes', '') or '',
-                'radiation_therapy_completed': getattr(report, 'radiation_therapy_completed', False) or False,
-                # ✅ حقول جلسات العلاج (كيماوي/موجّه/مناعي/غسيل الكلى) — كانت
-                # مفقودة تماماً من إعادة النشر بعد التعديل، فتختفي خطة العلاج
-                # (عدد الجلسات/الجلسة الحالية) من البطاقة رغم بقائها محفوظة
-                # في قاعدة البيانات.
-                'treatment_plan_summary': getattr(report, 'treatment_plan_summary', '') or '',
-                # ✅ رقم الجلسة ضمن الدورة — الكيماوي فقط، نفس سبب
-                # treatment_plan_summary أعلاه بالضبط (كان سيختفي من البطاقة
-                # عند إعادة النشر بعد التعديل رغم بقائه محفوظاً في القاعدة).
-                'chemo_session_number': getattr(report, 'chemo_session_number', None),
-                # ✅ حقول المناظير — نفس السبب أعلاه.
-                'endoscopy_type': getattr(report, 'endoscopy_type', '') or '',
-                'endoscopy_result': getattr(report, 'endoscopy_result', '') or '',
-                'endoscopy_procedures': getattr(report, 'endoscopy_procedures', '') or '',
-                # ✅ حقول 🫁 معاملة الزراعة — نفس السبب أعلاه.
-                'transplant_type': getattr(report, 'transplant_type', '') or '',
-                'transplant_parties': getattr(report, 'transplant_parties', '') or '',
-                'transplant_details': getattr(report, 'transplant_details', '') or '',
-                # ✅ المترجم - استخدام الاسم المحفوظ في التقرير
-                'translator_name': translator_name,
-                # ✅ حالة التقرير الطبي الورقي
-                'no_paper_report_reason': getattr(report, 'no_paper_report_reason', '') or '',
-                'has_paper_report': getattr(report, 'has_paper_report', None),
-                'is_edit': True  # علامة أن هذا تقرير معدل
-            }
+            broadcast_data = republish_data(s, report)
             
             # ✏️ تُعدَّل رسالة المجموعة نفسها في مكانها؛ وإن تعذّر ينشر البثّ
             # بطاقة جديدة ثم يحذف القديمة (services/broadcast_service.py).

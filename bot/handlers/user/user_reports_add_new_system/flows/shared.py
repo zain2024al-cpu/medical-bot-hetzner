@@ -2411,6 +2411,12 @@ async def save_report_to_database(query, context, flow_type):
             for column in Report.__table__.columns.keys():
                 if column in new_report.__dict__ and column not in fixed:
                     setattr(existing, column, getattr(new_report, column))
+            if data.get("_preview"):             # معاينة التعديل: نص المجموعة ثم تراجُع كامل
+                from bot.handlers.user.user_reports_edit import republish_data
+                context.user_data["_preview_data"] = republish_data(session, existing)
+                session.rollback()
+                session.close()
+                return
             session.commit()
             session.close()
             try:
@@ -2422,22 +2428,29 @@ async def save_report_to_database(query, context, flow_type):
             logger.info(f"✏️ EDITED Report #{data['_edit_report_id']} (user={user_id}, action={final_medical_action})")
             return
 
-        session.add(new_report)
-        session.commit()
-        session.refresh(new_report)
+        # 👁 معاينة البطاقة (miniapp/submit.py::preview): بيانات النشر نفسها تُبنى
+        # أدناه بلا حفظ ولا خطة ولا تقرير معلّق ولا إرسال.
+        preview = bool(data.get("_preview"))
+        if preview:
+            session.rollback()
+        else:
+            session.add(new_report)
+            session.commit()
+            session.refresh(new_report)
 
         report_id = new_report.id
 
         # ✅ الخطة العلاجية (كيماوي/مناعي/موجّه) تُطبَّق فقط بعد نشر التقرير فعلاً
         try:
             from .oncology_plan import commit_pending_plans
-            commit_pending_plans(data, actor_id=user_id, actor_name=actual_translator_name)
+            if not preview:
+                commit_pending_plans(data, actor_id=user_id, actor_name=actual_translator_name)
         except Exception:
             logger.exception("⚠️ فشل تحديث الخطة العلاجية بعد الحفظ — التقرير محفوظ")
 
         # ✅ تسجيل تفاصيل الحفظ للمراقبة
         logger.info(
-            f"💾 SAVED Report #{report_id}: "
+            f"{'👁 PREVIEW' if preview else '💾 SAVED'} Report #{report_id}: "
             f"translator={actual_translator_name}(tid={actual_translator_id}), "
             f"patient={patient_name}, "
             f"report_date={report_date}, "
@@ -2448,7 +2461,7 @@ async def save_report_to_database(query, context, flow_type):
         # ✅ حفظ التقرير المعلق فقط لحالة "🟡 لم يجهز بعد" — هذه وحدها التي
         # تظهر في قائمة التقارير المعلقة. حالة "❌ لا يوجد تقرير" (بسبب) حالة
         # منتهية ولا تُنشئ سجلاً معلقاً إطلاقاً.
-        if data.get("_medical_report_pending") and data.get("_medical_report_step_done"):
+        if not preview and data.get("_medical_report_pending") and data.get("_medical_report_step_done"):
             try:
                 from services.pending_reports_service import add_pending_report
                 add_pending_report(
@@ -2925,6 +2938,10 @@ async def save_report_to_database(query, context, flow_type):
                 logger.info(f"🔬 save_report_to_database: radiology_type في broadcast_data = {repr(broadcast_data.get('radiology_type'))}")
                 logger.info(f"🔬 save_report_to_database: radiology_delivery_date في broadcast_data = {repr(broadcast_data.get('radiology_delivery_date'))}")
             
+            if preview:
+                context.user_data["_preview_data"] = broadcast_data
+                return
+
             broadcast_success = False
             attachments_send_failed = False
             try:

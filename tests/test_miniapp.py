@@ -886,3 +886,72 @@ def test_keyboard_button_opens_the_card_and_its_key_logs_in(env, monkeypatch, ca
         s.query(User).filter_by(tg_user_id=UID).one().is_approved = False
         s.commit()
     assert asyncio.run(status(key)) == 403
+
+
+# ── 👁 المعاينة: النص نفسه الذي سيُنشر، بلا أي أثر ───────────────────────────────
+def _everything(env):
+    """كل صفوف كل الجداول — المعاينة لا تغيّر منها شيئاً."""
+    with env.SL() as s:
+        return {t.name: [tuple(r) for r in s.execute(t.select())] for t in Base.metadata.sorted_tables}
+
+
+def _preview(payload):
+    from miniapp.submit import preview
+    r = asyncio.run(preview(UID, payload))
+    assert r["ok"], r
+    return r["text"]
+
+
+def _published(env):
+    from miniapp.submit import _as_shown
+    from services.broadcast_service import format_report_message
+    return _as_shown(format_report_message(env.sent[-1]))
+
+
+@pytest.mark.parametrize("action,values", _FIRST + [c[:2] for c in ALL_TYPES])
+def test_preview_equals_published_and_leaves_no_trace(edit_env, action, values):
+    from miniapp.edit import load
+    env, when = edit_env, "2026-12-01T09:30"
+    p = _payload(action=action, values=values, gate=_PENDING, report_date=when, doctor="Dr. New_Typed")
+    before = _everything(env)
+    text = _preview(p)
+    assert _everything(env) == before and not env.sent
+    from miniapp.submit import submit
+    bot = FakeBot()
+    r = asyncio.run(submit(SimpleNamespace(bot=bot, user_data={}), UID, p))
+    assert r["ok"] and text == _published(env)
+    assert "تقرير جديد" in text and "Dr. New_Typed" in text and "*" not in text
+    # تعديل المنشور: المعاينة = الرسالة المحدَّثة، والتقرير لم يتغيّر قبل الحفظ
+    card = load(UID, r["report_id"])
+    e = {**card, "doctor": "Dr. Second", "edit_id": str(r["report_id"]), "gate": None}
+    before, sent = _everything(env), len(env.sent)
+    text = _preview(e)
+    assert _everything(env) == before and len(env.sent) == sent
+    assert asyncio.run(submit(SimpleNamespace(bot=EditBot(), user_data={}), UID, e))["republished"]
+    assert text == _published(env) and "تقرير معدل" in text and "Dr. Second" in text
+
+
+def test_preview_endpoint_checks_login_and_fields_and_keeps_uploads(edit_env, monkeypatch):
+    from aiohttp.test_utils import TestClient, TestServer
+    from miniapp import server
+    from miniapp.submit import remember_upload, submit
+    monkeypatch.setattr("config.settings.BOT_TOKEN", TOKEN)
+    remember_upload(UID, {"type": "photo", "file_id": "pv1"})
+    p = _payload(gate={"choice": "yes", "files": ["pv1"]}, nonce="pv-nonce", report_date="2026-12-01T09:30")
+    bot = FakeBot()
+
+    async def go():
+        app = SimpleNamespace(bot=bot, user_data={})
+        async with TestClient(TestServer(server.build_app(app))) as c:
+            assert (await c.post("/api/preview", json=p)).status in (401, 403)
+            h = {"X-Telegram-Init-Data": _init()}
+            bad = await c.post("/api/preview", json=dict(p, doctor=""), headers=h)
+            assert bad.status == 400 and "الطبيب" in (await bad.json())["error"]
+            for _ in range(2):                              # تُفتح أكثر من مرة قبل النشر
+                r = await c.post("/api/preview", json=p, headers=h)
+                assert r.status == 200 and "1 ملف" in (await r.json())["text"]
+            assert not bot.msgs and not edit_env.sent
+            r = await c.post("/api/submit", json=p, headers=h)
+            assert r.status == 200 and (await r.json())["ok"]
+    asyncio.run(go())
+    assert [f["file_id"] for f in edit_env.sent[0]["medical_attachments"]] == ["pv1"]

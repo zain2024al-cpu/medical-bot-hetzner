@@ -9543,6 +9543,12 @@ Helvetica ⇒ مربعات. `pick_font` يجرّب الآن `assets/fonts/Arabic
 - شخص بحسابَي تيليجرام حقيقيين يبقى ظاهراً مرتين: يُحسم بدمج الهوية (`translator_merge_service`) بقرار الأدمن.
 - اختبار: `tests/test_ghost_users.py`.
 
+### 193 — 👁 زر «معاينة» في بطاقة التقرير — 2026-12-24
+- `POST /api/preview` يمرّ بـ`save_report_to_database` نفسها مع `report_tmp["_preview"]`: تُبنى بيانات البث ثم `rollback` ⇒ لا تقرير ولا طبيب جديد ولا خطة ولا تقرير معلّق ولا رسالة. النص من `format_report_message` نفسها.
+- معاينة التعديل تستعمل `user_reports_edit.republish_data` (فُصلت من `handle_republish` بلا تغيير في منطقها).
+- ⚠️ أي أثر جانبي جديد يُضاف إلى `save_report_to_database` (إشعار، سجل، جدول) يجب أن يُتخطّى عند `preview`.
+- اختبار: `test_preview_*` في `tests/test_miniapp.py` (كل أنواع الإجراء: المعاينة = المنشور، وكل الجداول بلا تغيير).
+
 ## 📋 كيفية استخدام هذا السجل
 
 - قبل إضافة أي نوع إجراء/مسار جديد للبوت: راجع الجدول أعلاه وسجِّله في

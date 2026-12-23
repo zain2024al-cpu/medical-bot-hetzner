@@ -115,14 +115,29 @@ textarea{min-height:84px;resize:vertical}
   -webkit-backdrop-filter:blur(14px) saturate(1.5);backdrop-filter:blur(14px) saturate(1.5);
   box-shadow:0 14px 34px -14px rgba(6,40,35,.45),inset 0 1px 0 var(--glass-shine);transition:opacity .18s,transform .18s}
 body:has(.box.open) #dock,#dock.away{opacity:0;transform:translateY(24px);pointer-events:none;visibility:hidden}
-#sendBtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:52px;border:0;border-radius:18px;
-  font:600 18px var(--display);color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2))}
-#sendBtn:active{transform:scale(.985)}
-#sendBtn:disabled{opacity:.8}
-#sendBtn:disabled::before{content:"";width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}
+#dock,.sheet-foot{display:flex;gap:8px}
+#sendBtn,#previewBtn,#pvClose{display:flex;align-items:center;justify-content:center;gap:9px;min-width:0;min-height:52px;border:0;border-radius:18px;font:600 18px var(--display)}
+#sendBtn,#pvClose{flex:1;color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2))}
+#previewBtn{flex:none;padding:0 18px;font-size:16px;color:var(--btn);background:color-mix(in srgb,var(--bg) 78%,transparent);border:1px solid color-mix(in srgb,var(--btn) 45%,transparent)}
+#sendBtn:active,#previewBtn:active,#pvClose:active{transform:scale(.985)}
+#sendBtn:disabled,#previewBtn:disabled{opacity:.8}
+#previewBtn.busy .ico{display:none}
+#sendBtn.busy::before,#previewBtn.busy::before{content:"";width:18px;height:18px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}
-@media (prefers-reduced-motion:reduce){#dock{transition:none}#sendBtn:disabled::before{animation-duration:3s}}
+@media (prefers-reduced-motion:reduce){#dock{transition:none}#sendBtn.busy::before,#previewBtn.busy::before{animation-duration:3s}}
 @media (prefers-reduced-transparency:reduce){#dock{background:var(--bg)}}
+/* المعاينة: صفحة فوق البطاقة، والبطاقة تحتها كما هي */
+#preview{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;background:var(--page)}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 18px;color:var(--hero-ink);background:linear-gradient(155deg,var(--hero1),var(--hero2))}
+.sheet-head h2{margin:0;font:600 20px/1.4 var(--display)}
+.sheet-head p{margin:0;font-size:14px;color:var(--hero-sub)}
+#pvX{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--hero-edge);background:var(--hero-glass);color:inherit;font-size:24px;line-height:1;padding:0}
+.sheet-body{flex:1;overflow:auto;overscroll-behavior:contain;padding:16px 14px}
+.sheet-body>div{max-width:612px;margin:0 auto}
+#pvText{padding:16px;border-radius:20px 20px 20px 6px;background:var(--bg);border:1px solid var(--line);box-shadow:var(--shadow);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;outline:none}
+#pvText .rule{height:1px;margin:16px 0;background:var(--line)}
+#pvFiles h3{margin:18px 4px 0;font:600 16px/1.4 var(--display)}
+.sheet-foot{padding:10px 14px max(12px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px));width:100%;max-width:640px;margin:0 auto}
 #toast{position:fixed;top:12px;inset-inline:14px;z-index:50;padding:14px 16px;border-radius:16px;
   background:var(--text);color:var(--bg);display:none;white-space:pre-line;box-shadow:0 14px 30px -10px rgba(0,0,0,.5)}
 #toast.show{display:block}
@@ -187,7 +202,12 @@ body:has(.box.open) #dock,#dock.away{opacity:0;transform:translateY(24px);pointe
     <div class="card"><div class="f combo" id="f-translator"></div></div>
   </div>
 </main>
-<div id="dock" class="hidden"><button id="sendBtn">نشر التقرير</button></div>
+<div id="dock" class="hidden"><button type="button" id="sendBtn">نشر التقرير</button><button type="button" id="previewBtn">معاينة</button></div>
+<div id="preview" class="hidden" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+  <div class="sheet-head"><div><h2 id="pvTitle">معاينة التقرير</h2><p id="pvNote"></p></div><button type="button" id="pvX" aria-label="إغلاق المعاينة">×</button></div>
+  <div class="sheet-body"><div><div id="pvText" tabindex="-1"></div><div id="pvFiles"></div></div></div>
+  <div class="sheet-foot"><button type="button" id="pvClose">رجوع إلى البطاقة</button></div>
+</div>
 
 <script>
 "use strict";
@@ -222,6 +242,7 @@ const ICON={
   star:'<path d="M12 3.500l2.600 5.400 5.900.8-4.300 4.100 1 5.900-5.200-2.800-5.200 2.800 1-5.900L3.500 9.700l5.900-.8z"/>',
   pulse:'<path d="M3 12h4l2.500-6.500 4.500 13 2.500-6.500H21"/>',
   hash:'<path d="M9 4L7.500 20M16.500 4L15 20M4.500 9h16M3.500 15h16"/>',
+  eye:'<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="3"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/>',
   moon:'<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
 };
@@ -677,10 +698,48 @@ function validate(){
   return !first;
 }
 
+// النشر والمعاينة يشترطان الشيء نفسه: بطاقة مكتملة وملفات مرفوعة
+function ready(){
+  if(!validate()){ toast("⚠️ أكمل الحقول المعلّمة بالأحمر"); return false; }
+  if(gateChips.value==="yes" && files.some(f=>f.status==="up")){ toast("⏳ انتظر حتى يكتمل رفع الملفات"); return false; }
+  if(gateChips.value==="yes" && files.some(f=>f.status==="bad")){ toast("⚠️ ملف لم يُرفع — أعد المحاولة أو احذفه"); $("f-gate-files").scrollIntoView({behavior:"smooth",block:"center"}); return false; }
+  return true;
+}
+// ── المعاينة: نص المجموعة كما سيُنشر، من الخادم نفسه — لا يُحفظ ولا يُرسل شيء ───
+let previewing=false;
+async function openPreview(){
+  if(sending||previewing||!ready()) return;
+  const b=$("previewBtn"); previewing=true; b.disabled=$("sendBtn").disabled=true; b.classList.add("busy");
+  try{
+    const r=await api("/api/preview",{method:"POST",body:JSON.stringify(collect())});
+    if(!(r&&r.ok)) throw new Error((r&&r.error)||"تعذّرت المعاينة");
+    showPreview(r.text);
+  }catch(e){ toast("❌ "+e.message, 6000); }
+  previewing=false; b.disabled=$("sendBtn").disabled=false; b.classList.remove("busy");
+}
+function showPreview(text){
+  const box=$("pvText"); box.textContent="";
+  text.trim().split(/\n*^━+$\n*/m).forEach((part,i)=>{ if(i) box.append(el("div","rule")); box.append(document.createTextNode(part)); });
+  $("pvNote").textContent=EDIT_ID?"هكذا سيظهر في المجموعة بعد حفظ التعديل":"هكذا سيظهر في المجموعة، ولم يُنشر بعد";
+  const pf=$("pvFiles"); pf.textContent="";
+  if(!EDIT_ID && gateChips.value==="yes" && files.length){
+    pf.append(el("h3",null,"المرفقات ("+files.length+")")); const g=el("div","files"); pf.append(g);
+    files.forEach(f=>{ const t=el("div","tile"); if(f.url){ const im=el("img"); im.src=f.url; im.alt=f.name||""; t.append(im); } else { const n=el("span","nm"); n.textContent=f.name||"ملف"; t.append(n); } g.append(t); });
+  }
+  $("preview").classList.remove("hidden"); document.querySelector(".sheet-body").scrollTop=0;
+  document.documentElement.style.overflow="hidden"; $("form").inert=$("dock").inert=true;
+  $("pvText").focus({preventScroll:true});
+  if(tg&&tg.BackButton){ tg.BackButton.onClick(closePreview); tg.BackButton.show(); }
+}
+function closePreview(){
+  if($("preview").classList.contains("hidden")) return;
+  $("preview").classList.add("hidden"); document.documentElement.style.overflow=""; $("form").inert=$("dock").inert=false;
+  $("previewBtn").focus({preventScroll:true});
+  if(tg&&tg.BackButton){ tg.BackButton.offClick(closePreview); tg.BackButton.hide(); }
+}
+
 async function send(){
-  if(sending) return; if(!validate()){ toast("⚠️ أكمل الحقول المعلّمة بالأحمر"); return; }
-  if(gateChips.value==="yes" && files.some(f=>f.status==="up")){ toast("⏳ انتظر حتى يكتمل رفع الملفات"); return; }
-  if(gateChips.value==="yes" && files.some(f=>f.status==="bad")){ toast("⚠️ ملف لم يُرفع — أعد المحاولة أو احذفه"); $("f-gate-files").scrollIntoView({behavior:"smooth",block:"center"}); return; }
+  if(sending||previewing||!ready()) return;
   sending=true; setBtn(EDIT_ID?"جاري الحفظ…":"جاري النشر…",false);
   try{
     const r=await api("/api/submit",{method:"POST",body:JSON.stringify(collect())});
@@ -696,7 +755,7 @@ async function send(){
 }
 const SEND_LABEL = EDIT_ID ? "حفظ التعديل" : "نشر التقرير";
 function setBtn(text,enabled){
-  const b=$("sendBtn"); b.textContent=text; b.disabled=!enabled;
+  const b=$("sendBtn"); b.textContent=text; b.disabled=!enabled; b.classList.toggle("busy",!enabled); $("previewBtn").disabled=!enabled;
 }
 
 // لوحة مفاتيح الهاتف مفتوحة: يختفي الزر كي لا يغطي الحقل أو الأسماء المقترحة
@@ -740,6 +799,9 @@ async function boot(){
   $("form").classList.remove("hidden");
   $("sendBtn").textContent=SEND_LABEL; $("dock").classList.remove("hidden");
   $("sendBtn").addEventListener("click",send);
+  $("previewBtn").prepend(icon("eye")); $("previewBtn").addEventListener("click",openPreview);
+  $("pvX").addEventListener("click",closePreview); $("pvClose").addEventListener("click",closePreview);
+  document.addEventListener("keydown",(e)=>{ if(e.key==="Escape") closePreview(); });
   dockAwayWhileTyping();
 }
 boot();
