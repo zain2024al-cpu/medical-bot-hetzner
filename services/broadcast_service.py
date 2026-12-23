@@ -760,10 +760,10 @@ def _build_medical_report_status(data: dict) -> list:
     elif data.get('has_paper_report') == 2 or data.get('_medical_report_pending'):
         lines.append("📎 تقرير طبي: 🟡 لم يجهز بعد")
     elif no_reason and no_reason not in ('لا يوجد', 'None', ''):
-        lines.append(f"📎 تقرير طبي: ❌ لا يوجد تقرير — {no_reason}")
+        lines.append(f"📎 تقرير طبي: ❌ لا يوجد تقرير — {escape_markdown(str(no_reason))}")
     elif data.get('has_paper_report') == 1:
         lines.append("📎 تقرير طبي: ✅ يوجد تقرير طبي")
-    elif data.get('has_paper_report') == 0 and not no_reason:
+    elif data.get('has_paper_report') == 0:
         lines.append("📎 تقرير طبي: ❌ لا يوجد تقرير")
     # ✅ حالة "⏭️ لم يُحدد" أُزيلت: كانت مخلَّفات زر "تخطي" القديم الذي لم يعد
     # موجوداً في البوابة (البوابة الآن ثلاث حالات واضحة فقط: يوجد/لم يجهز/لا يوجد).
