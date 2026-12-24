@@ -76,8 +76,19 @@ def test_each_button_records_switches_and_undoes(env):
     for kind in ("present", "emergency", "absent", "present"):
         st = _mark(env, kind)
         assert (st["kind"], st["locked"]) == (kind, False)
+        assert st["at"] and datetime.strptime(st["at"], "%H:%M")
         assert _board(env)["kind"] == kind
-    assert _mark(env, "present", on=False)["kind"] is None
+    # الوقت المعروض وقت آخر تغيير لا أول تسجيل
+    with env.SL() as s:
+        from db.models import TranslatorDayStatus
+        s.query(TranslatorDayStatus).update({"created_at": datetime(2026, 1, 1)})
+        s.commit()
+    assert _mark(env, "present")["at"] == "05:30"
+    _mark(env, "emergency")
+    assert ta.recorded_mark(UID, env.today)[2] > datetime(2026, 1, 2)
+    _mark(env, "present")
+    st = _mark(env, "present", on=False)
+    assert st["kind"] is None and st["at"] is None
     assert ta.recorded_kind(UID, env.today) is None
 
 

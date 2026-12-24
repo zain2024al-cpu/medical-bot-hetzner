@@ -32,12 +32,12 @@ def state(tg_id: int) -> dict:
     """حالة اليوم. kind: present|absent|emergency|leave|work|None، وlocked ⇒ لا يغيّرها المترجم."""
     today = ta.today_ist()
     reports = ta.reports_count_on(tg_id, today)
-    kind, by_self = ta.recorded_mark(tg_id, today)
+    kind, by_self, at = ta.recorded_mark(tg_id, today)
     if reports:
         kind = "work"
     lo, hi = _limits()
     return {"name": ta.ensure_linked_name(tg_id), "day": today.isoformat(), "day_label": ta.day_label(today),
-            "kind": kind, "reports": reports,
+            "kind": kind, "reports": reports, "at": at.strftime("%H:%M") if at else None,
             "locked": kind in ("work", "leave") or (kind == "absent" and not by_self),
             "leave": {"min": lo.isoformat(), "max": hi.isoformat(), "max_days": ta.MAX_LEAVE_DAYS,
                       "max_files": ta.MAX_LEAVE_ATTACHMENTS,

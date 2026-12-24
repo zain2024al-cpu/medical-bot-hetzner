@@ -63,6 +63,7 @@ async def att(r):
 async def att_mark(r):
     p = await r.json()
     ATT["kind"] = None if p.get("on") is False else p["kind"]
+    ATT["at"] = "10:32" if ATT["kind"] else None
     return web.json_response({"ok": True, "state": ATT})
 
 

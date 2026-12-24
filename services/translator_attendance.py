@@ -168,12 +168,15 @@ def recorded_kind(tg_id: int, day: date) -> str | None:
         return row.kind if row else None
 
 
-def recorded_mark(tg_id: int, day: date) -> tuple[str | None, bool]:
-    """(الحالة المسجّلة، هل سجّلها المترجم بنفسه)."""
+def recorded_mark(tg_id: int, day: date) -> tuple[str | None, bool, datetime | None]:
+    """(الحالة المسجّلة، هل سجّلها المترجم بنفسه، وقت تسجيلها بتوقيت الهند)."""
     from db.models import TranslatorDayStatus
     with _SL()() as s:
         row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
-        return (row.kind, bool(row.by_self)) if row else (None, False)
+        if not row:
+            return None, False, None
+        at = row.created_at + timedelta(hours=5, minutes=30) if row.created_at else None
+        return row.kind, bool(row.by_self), at
 
 
 def day_status(tg_id: int, day: date) -> str:
@@ -209,6 +212,8 @@ def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
         if row and row.kind == "absent" and not row.by_self:
             return "is_absent"          # غياب سجّلته الإدارة — لا يغيّره المترجم
         if row:
+            if row.kind != kind:
+                row.created_at = datetime.utcnow()
             row.kind, row.by_self = kind, 1
         else:
             s.add(TranslatorDayStatus(tg_user_id=tg_id, translator_name=name, day=day, kind=kind, by_self=1))

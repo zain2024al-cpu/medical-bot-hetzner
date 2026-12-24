@@ -15,7 +15,6 @@
    لكل حالة لون (--c) تُشتق منه أيقونتها الزجاجية وخلفيتها عند الاختيار. */
 :root{--present:#14806f;--absent:#c4474d;--emergency:#a86c0c;--leave:#3f6bbd}
 :root[data-theme="dark"]{--present:#6fd8c6;--absent:#ff9a96;--emergency:#f0c069;--leave:#9dbcff}
-main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px))}
 [data-c=present]{--c:var(--present)}[data-c=absent]{--c:var(--absent)}[data-c=emergency]{--c:var(--emergency)}[data-c=leave]{--c:var(--leave)}
 .ico .soft{fill:currentColor;fill-opacity:.2;stroke:none}
 
@@ -44,16 +43,18 @@ main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inse
 .glass .ico{width:34px;height:34px;stroke-width:1.5}
 .kind.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 11%,var(--bg));box-shadow:inset 0 0 0 1px var(--c),var(--shadow)}
 .kind .tick{position:absolute;top:12px;inset-inline-end:12px;width:26px;height:26px;border-radius:50%;display:none;place-items:center;background:var(--c);color:var(--bg)}
-.kind.on .tick{display:grid}.tick .ico{width:16px;height:16px;stroke-width:2.6}
+.kind.on.sent .tick{display:grid}.tick .ico{width:16px;height:16px;stroke-width:2.6}
 .kind:disabled:not(.on){opacity:.45;cursor:default}
 
 .act{width:100%;min-height:52px;border-radius:18px;border:1px solid color-mix(in srgb,var(--btn) 45%,transparent);background:none;color:var(--btn);font:inherit;font-weight:600}
 .act.main{border:0;color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2));font:600 18px var(--display)}
 .act.danger{border:0;color:var(--bg);background:var(--absent)}
 .act:disabled{opacity:.6}
-#undo{margin-top:12px;border-color:transparent}
+.sent-line{display:flex;align-items:center;justify-content:center;gap:8px;margin:16px 0 0;font-weight:600;color:var(--present)}
+.sent-line .ico{width:22px;height:22px}
+#sendBtn.undo{color:var(--bg);background:var(--absent)}
 
-/* النوافذ السفلية: طلب الإجازة وتأكيد الغياب */
+/* النافذة السفلية: طلب الإجازة */
 .veil{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(4,30,27,.58)}
 .pane{width:100%;max-width:640px;max-height:94%;margin:0 auto;display:flex;flex-direction:column;background:var(--page);border-radius:30px 30px 0 0;outline:none;animation:up .24s cubic-bezier(.2,.8,.3,1)}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
@@ -86,10 +87,6 @@ label.l small{font-weight:400;font-size:14px;color:var(--hint)}
 .file small{display:block;color:var(--hint);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file .again{border:0;background:none;color:var(--danger);font:inherit;font-size:14px;font-weight:600;min-height:44px}
 .file .x{border:0;background:none}
-#confirm .pane-body{text-align:center;padding:26px 24px 8px}
-#confirm .glass{margin:0 auto 14px}
-#confirm h2{margin:0 0 6px;font:600 20px/1.45 var(--display)}#confirm p{margin:0;color:var(--hint)}
-#confirm .pane-foot{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #done{display:flex;align-items:center;gap:14px;margin-top:18px;outline:none}
 #done .glass{flex:none;width:50px;height:50px;border-radius:18px}#done .glass .ico{width:27px;height:27px}
 #done b{font:600 16px/1.5 var(--display)}#done p{margin:2px 0 0;font-size:15px;color:var(--hint)}
@@ -108,14 +105,11 @@ label.l small{font-weight:400;font-size:14px;color:var(--hint)}
     </header>
     <div class="notice" role="note"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="soft" d="M4 10v4h3l8 4.500v-13L7 10z"/><path d="M4 10v4h3l8 4.500v-13L7 10zM18.500 9.500a4 4 0 0 1 0 5M8 14l1.500 5h2"/></svg><p><b>تعميم:</b> يجب تسجيل الحالة يومياً قبل الساعة 8 مساءً.</p></div>
     <div id="kinds"></div>
-    <button type="button" class="act hidden" id="undo">إلغاء التسجيل</button>
+    <p class="sent-line hidden" id="sentLine" role="status"></p>
     <div class="card hidden" id="done" tabindex="-1" data-c="leave"><span class="glass" id="doneIcon"></span><div><b>تم إرسال طلب الإجازة</b><p id="doneText"></p></div></div>
   </div>
 </main>
-<div class="veil hidden" id="confirm"><div class="pane" role="dialog" aria-modal="true" aria-labelledby="cfT" tabindex="-1" data-c="absent">
-  <div class="pane-body"><span class="glass" id="cfIcon"></span><h2 id="cfT">تسجيل غيابك اليوم؟</h2><p>ستصل الإدارة رسالة بذلك.</p></div>
-  <div class="pane-foot"><button type="button" class="act danger" id="absYes">نعم، غائب</button><button type="button" class="act" id="absNo">تراجع</button></div>
-</div></div>
+<div id="dock" class="hidden"><button type="button" id="sendBtn"></button></div>
 <div class="veil hidden" id="leave"><div class="pane" role="dialog" aria-modal="true" aria-labelledby="lvT" tabindex="-1">
   <div class="pane-head" data-c="leave"><span class="glass" id="lvIcon"></span><h2 id="lvT">طلب إجازة</h2><button type="button" class="x" id="lvX" aria-label="إغلاق">×</button></div>
   <div class="pane-body">
@@ -183,43 +177,46 @@ const post=(path,data)=>api(path,{method:"POST",body:JSON.stringify(data)});
 
 // ── دوام اليوم ───────────────────────────────────────────────────────────────
 const LABEL={present:"حضور",absent:"غياب",emergency:"طوارئ",leave:"طلب إجازة"};
-const HEAD={present:["أنت حاضر اليوم","لا تنسَ رفع تقاريرك"],absent:["غائب اليوم","سُجّل غيابك لليوم"],emergency:["طوارئ اليوم","سُجّلت حالتك لليوم"],leave:["إجازة اليوم","إجازتك معتمدة"]};
-let S=null, busy=false;
+const HEAD={present:["أنت حاضر اليوم","لا تنسَ رفع تقاريرك"],absent:["غائب اليوم",""],emergency:["طوارئ اليوم",""],leave:["إجازة اليوم","إجازتك معتمدة"]};
+let S=null, sel=null, busy=false;      // sel: المختار الآن، وS.kind: ما وصل للإدارة
 const btns={};
 const glass=(n)=>{ const g=el("span","glass"); g.append(icon(n)); return g; };
 for(const k of Object.keys(LABEL)){
   const b=el("button","kind"), tick=el("span","tick"); b.type="button"; b.dataset.c=k; tick.append(icon("tick")); b.append(glass(k),el("span",null,LABEL[k]),tick); btns[k]=b; $("kinds").append(b);
-  b.addEventListener("click",()=> k==="leave"?openPane("leave") : k===S.kind?null : k==="absent"?openPane("confirm") : mark(k,true));
+  b.addEventListener("click",()=> { if(k==="leave") return openPane("leave"); sel = sel===k ? null : k; render(); });
 }
-$("cfIcon").append(icon("absent")); $("lvIcon").append(icon("leave")); $("doneIcon").append(icon("leave"));
+$("lvIcon").append(icon("leave")); $("doneIcon").append(icon("leave"));
 btns.leave.setAttribute("aria-haspopup","dialog");
 
 // النوافذ السفلية: زر الرجوع في تيليجرام والضغط خارجها يغلقانها، وما كُتب يبقى
 let pane=null, opener=null;
 function openPane(id){ if(pane) return; pane=id; opener=document.activeElement; $(id).classList.remove("hidden"); document.body.style.overflow="hidden"; $(id).querySelector(".pane").focus({preventScroll:true}); if(tg&&tg.BackButton){ tg.BackButton.onClick(closePane); tg.BackButton.show(); } }
 function closePane(){ if(!pane) return; $(pane).classList.add("hidden"); pane=null; document.body.style.overflow=""; if(tg&&tg.BackButton){ tg.BackButton.offClick(closePane); tg.BackButton.hide(); } if(opener) opener.focus({preventScroll:true}); }
-["confirm","leave"].forEach(id=>$(id).addEventListener("click",(e)=>{ if(e.target===$(id)) closePane(); }));
+$("leave").addEventListener("click",(e)=>{ if(e.target===$("leave")) closePane(); });
 document.addEventListener("keydown",(e)=>{ if(e.key==="Escape") closePane(); });
 
 const reportsText=(n)=>n===1?"رفعت تقريراً واحداً":n===2?"رفعت تقريرين":"رفعت "+n+(n<11?" تقارير":" تقريراً");
 function render(){
   $("day").textContent=S.day_label; $("name").textContent=S.name;
-  const locked=S.locked, own=!locked&&!!S.kind;
-  const [head,sub] = S.kind==="work" ? ["يوم عمل",reportsText(S.reports)+" اليوم"]
-    : S.kind==="absent"&&locked ? ["غائب اليوم","سجّلته الإدارة. للاستفسار تواصل معها"] : HEAD[S.kind] || ["لم تسجّل اليوم بعد","اختر حالتك من الأزرار"];
-  $("headline").textContent=head; $("status").textContent=sub; $("orb").replaceChildren(icon(S.kind||"none"));
-  for(const k of ["present","absent","emergency"]){ const on=k===S.kind; btns[k].classList.toggle("on",on); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy||locked; }
-  $("undo").classList.toggle("hidden",!own); $("undo").disabled=busy;
+  const locked=S.locked; if(locked) sel=S.kind;
+  const pending=!locked && sel!==S.kind;          // تغيير لم يُرسل بعد
+  const [head,sub] = pending ? (sel ? ["اخترت: "+LABEL[sel],"لم تُرسل للإدارة بعد"] : ["أزلت الاختيار","حالتك السابقة ما زالت عند الإدارة"])
+    : S.kind==="work" ? ["يوم عمل",reportsText(S.reports)+" اليوم"]
+    : S.kind==="absent"&&locked ? ["غائب اليوم","سجّلته الإدارة. للاستفسار تواصل معها"] : HEAD[S.kind] || ["لم تسجّل اليوم بعد","اختر حالتك ثم أرسلها للإدارة"];
+  $("headline").textContent=head; $("status").textContent=sub; $("orb").replaceChildren(icon(sel||"none"));
+  for(const k of ["present","absent","emergency"]){ const on=k===sel; btns[k].classList.toggle("on",on); btns[k].classList.toggle("sent",on&&!pending); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy||locked; }
+  const sent=!locked&&!pending&&!!S.kind; $("sentLine").classList.toggle("hidden",!sent);
+  if(sent) $("sentLine").replaceChildren(icon("tick"),"وصلت للإدارة"+(S.at?" الساعة "+S.at:""));
+  const b=$("sendBtn"); $("dock").classList.toggle("hidden",!pending); b.disabled=busy; b.classList.toggle("busy",busy); b.classList.toggle("undo",!sel);
+  b.textContent = busy ? "جاري الإرسال…" : !sel ? "إلغاء الحالة المرسلة" : S.kind ? "إرسال التعديل للإدارة" : "إرسال الحالة للإدارة";
+  if(IN_TG) try{ pending ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation(); }catch(e){}
 }
-async function mark(kind,on){
-  if(busy) return; busy=true; render();
-  try{ S=(await post("/api/attendance/mark",{kind,on,day:S.day})).state; if(!on) toast("أُلغي التسجيل"); }
+$("sendBtn").addEventListener("click",async()=>{
+  if(busy||sel===S.kind) return; busy=true; render();
+  try{ S=(await post("/api/attendance/mark",{kind:sel||S.kind,on:!!sel,day:S.day})).state; toast(sel?"✅ وصلت حالتك للإدارة":"أُلغيت الحالة المرسلة"); sel=S.kind; }
   catch(e){ toast(e.message,6000); try{ S=await api("/api/attendance"); }catch(_){} }
   busy=false; render();
-}
-$("undo").addEventListener("click",()=>mark(S.kind,false));
-$("absYes").addEventListener("click",()=>{ closePane(); mark("absent",true); });
-$("absNo").addEventListener("click",closePane);
+});
 
 // ── طلب الإجازة ──────────────────────────────────────────────────────────────
 $("lvX").addEventListener("click",closePane);
@@ -288,7 +285,7 @@ $("send").addEventListener("click",async()=>{
 (async()=>{
   if(!INIT){ $("loading").textContent="افتح هذه البطاقة من زر البوت داخل تيليجرام."; return; }
   try{ S=await api("/api/attendance"); }catch(e){ $("loading").textContent=e.message; return; }
-  $("start").min=S.leave.min; $("start").max=S.leave.max; $("start").value=S.day; $("daysErr").textContent="اكتب عدداً من 1 إلى "+S.leave.max_days;
+  $("start").min=S.leave.min; $("start").max=S.leave.max; $("start").value=S.day; sel=S.kind; $("daysErr").textContent="اكتب عدداً من 1 إلى "+S.leave.max_days;
   $("days").value="1"; onDays(); uploadButtons(); render(); $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
 })();
 </script>
