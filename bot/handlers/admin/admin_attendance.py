@@ -3,7 +3,7 @@
 • إشعار فوري لكل أدمن عند طلب إجازة جديد + أزرار ✅ اعتماد / ❌ رفض.
 • لوحة يومية (من قائمة «📊 التقييم»): حالة كل مترجم ليوم، مع التنقل بين الأيام.
 • الطلبات المعلّقة، والإجازات الجارية/القادمة مع إمكانية إلغاء المعتمدة.
-• ❌ تسجيل الغياب/إلغاؤه. غياب الإدارة لا يلغيه المترجم، وغياب يسجّله المترجم من بطاقة الدوام يُبلَّغ به الأدمن.
+• ❌ تسجيل الغياب/إلغاؤه. غياب الإدارة لا يلغيه المترجم، وكل حالة يرسلها المترجم من بطاقة الدوام (أو يعدّلها أو يلغيها) تصل للأدمن إشعاراً.
 """
 from __future__ import annotations
 
@@ -80,11 +80,17 @@ async def notify_admins_new_request(bot, req_id: int) -> int:
     return sent
 
 
-async def notify_admins_self_absence(bot, name: str, day, recorded: bool) -> None:
-    """المترجم سجّل غيابه (أو ألغاه) من بطاقة الدوام ⇒ إشعار للعلم بلا أزرار."""
+_STATUS_NAME = {"present": "🟢 حضور", "emergency": "🚑 طوارئ", "absent": "❌ غياب"}
+
+
+async def notify_admins_day_status(bot, name: str, day, before: str | None, after: str | None) -> None:
+    """حالة أرسلها المترجم من بطاقة الدوام، أو عدّلها، أو ألغاها ⇒ إشعار للعلم بلا أزرار."""
     from config.settings import ADMIN_IDS
-    text = (f"❌ *غياب* — سجّله المترجم بنفسه\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}" if recorded else
-            f"↩️ ألغى المترجم غيابه\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}")
+    if after is None:
+        text = f"↩️ *ألغى حالته* ({_STATUS_NAME[before]})"
+    else:
+        text = f"*{_STATUS_NAME[after]}*" + (f"  (كانت: {_STATUS_NAME[before]})" if before in _STATUS_NAME else "")
+    text += f"\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}"
     for admin_id in ADMIN_IDS or []:
         try:
             await bot.send_message(admin_id, text, parse_mode="Markdown")

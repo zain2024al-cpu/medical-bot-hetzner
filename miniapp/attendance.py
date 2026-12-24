@@ -60,9 +60,9 @@ async def mark(bot, tg_id: int, payload: dict) -> dict:
         if res != "ok":
             raise FormError(_REFUSED.get(res, "تعذّر التسجيل"))
     after = ta.recorded_mark(tg_id, today)[0]
-    if "absent" in (before, after) and before != after:
-        from bot.handlers.admin.admin_attendance import notify_admins_self_absence
-        await notify_admins_self_absence(bot, name, today, recorded=after == "absent")
+    if before != after:                                 # ضغطة مكرّرة ⇒ لا إشعار ثانٍ
+        from bot.handlers.admin.admin_attendance import notify_admins_day_status
+        await notify_admins_day_status(bot, name, today, before, after)
     return {"ok": True, "state": state(tg_id)}
 
 

@@ -92,14 +92,25 @@ def test_each_button_records_switches_and_undoes(env):
     assert ta.recorded_kind(UID, env.today) is None
 
 
-def test_admin_hears_about_self_absence_only(env):
-    _mark(env, "present"), _mark(env, "emergency")
-    assert not env.bot.msgs
-    _mark(env, "absent")
-    _mark(env, "absent")                                   # ضغطة مكرّرة ⇒ لا إشعار ثانٍ
-    assert len(env.bot.msgs) == 1 and env.bot.msgs[0][0] == ADMIN and "ادريس" in env.bot.msgs[0][1]
-    _mark(env, "present")                                  # تراجع عن الغياب ⇒ تعلم الإدارة
-    assert len(env.bot.msgs) == 2 and "ألغى" in env.bot.msgs[1][1]
+def test_admin_is_notified_of_every_status(env):
+    texts = lambda: [m[1] for m in env.bot.msgs]            # noqa: E731
+    for kind, word in (("present", "حضور"), ("emergency", "طوارئ"), ("absent", "غياب")):
+        _mark(env, kind)
+        _mark(env, kind)                                   # ضغطة مكرّرة ⇒ لا إشعار ثانٍ
+        assert word in texts()[-1].split("(")[0] and "ادريس" in texts()[-1]
+    assert len(texts()) == 3 and all(m[0] == ADMIN for m in env.bot.msgs)
+    assert "كانت" not in texts()[0] and "كانت: 🚑 طوارئ" in texts()[2]      # التعديل يذكر الحالة السابقة
+    _mark(env, "absent", on=False)
+    assert "ألغى" in texts()[3] and "غياب" in texts()[3]
+    _mark(env, "absent", on=False)                         # لا شيء ليُلغى
+    assert len(texts()) == 4
+
+
+def test_failed_notice_does_not_lose_the_status(env):
+    async def broken(*a, **k):
+        raise RuntimeError("blocked")
+    env.bot.send_message = broken
+    assert _mark(env, "present")["kind"] == "present"
 
 
 def test_admin_absence_stays_locked(env):
