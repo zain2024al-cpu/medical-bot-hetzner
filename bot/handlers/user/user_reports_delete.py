@@ -99,7 +99,7 @@ async def start_delete_reports(update: Update, context: ContextTypes.DEFAULT_TYP
                     "📋 **لا توجد تقارير لليوم**\n\n"
                     "لم يتم العثور على أي تقارير قمت بنشرها اليوم.\n"
                     "استخدم زر '📝 إضافة تقرير جديد' لإضافة تقرير.",
-                    reply_markup=user_main_kb(),
+                    reply_markup=user_main_kb(update.effective_user.id),
                     parse_mode=ParseMode.MARKDOWN
                 )
                 return ConversationHandler.END
@@ -177,7 +177,7 @@ async def handle_report_selection(update: Update, context: ContextTypes.DEFAULT_
             )
             await query.message.reply_text(
                 "📋 اختر العملية المطلوبة:",
-                reply_markup=user_main_kb()
+                reply_markup=user_main_kb(update.effective_user.id)
             )
             return ConversationHandler.END
         
@@ -280,7 +280,7 @@ async def handle_confirm_delete(update: Update, context: ContextTypes.DEFAULT_TY
             )
             await query.message.reply_text(
                 "📋 اختر العملية المطلوبة:",
-                reply_markup=user_main_kb()
+                reply_markup=user_main_kb(update.effective_user.id)
             )
             return ConversationHandler.END
         
@@ -458,7 +458,7 @@ async def cancel_delete(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await update.message.reply_text(
                 "❌ **تم إلغاء عملية الحذف**\n\n"
                 "يمكنك البدء من جديد من القائمة الرئيسية.",
-                reply_markup=user_main_kb(),
+                reply_markup=user_main_kb(update.effective_user.id),
                 parse_mode=ParseMode.MARKDOWN
             )
         elif update.callback_query:
@@ -470,7 +470,7 @@ async def cancel_delete(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             await update.callback_query.message.reply_text(
                 "📋 اختر العملية المطلوبة:",
-                reply_markup=user_main_kb()
+                reply_markup=user_main_kb(update.effective_user.id)
             )
     except Exception:
         logger.debug("تم تجاهل استثناء في cancel_delete", exc_info=True)

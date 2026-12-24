@@ -48,7 +48,7 @@ async def handle_refresh_page(update: Update, context: ContextTypes.DEFAULT_TYPE
             "✅ تم إلغاء جميع العمليات الجارية.\n"
             "✅ الصفحة نظيفة الآن.\n\n"
             "اختر خياراً جديداً:",
-            reply_markup=user_main_kb(),
+            reply_markup=user_main_kb(tg_id),
             parse_mode="Markdown"
         )
 

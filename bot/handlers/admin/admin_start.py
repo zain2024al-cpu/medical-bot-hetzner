@@ -137,7 +137,7 @@ async def handle_user_approval(update: Update, context: ContextTypes.DEFAULT_TYP
                 await context.bot.send_message(
                     chat_id=user_id,
                     text=welcome_message,
-                    reply_markup=user_main_kb(),
+                    reply_markup=user_main_kb(user_id),
                     parse_mode="Markdown"
                 )
             except Exception as e:

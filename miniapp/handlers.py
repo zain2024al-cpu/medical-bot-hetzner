@@ -91,9 +91,14 @@ async def on_card(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_attendance(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """زر «الدوام» النصّي القديم على هاتف لم تُحدَّث لوحته ⇒ زر يفتح البطاقة."""
-    if not is_tester(update.effective_user.id):
+    """زر «الدوام» النصّي القديم لا يستطيع فتح البطاقة بنفسه ⇒ نرسل لوحة الأزرار
+    الجديدة (يفتحها زرها مباشرة من الآن)، وزراً يفتحها لهذه المرة."""
+    uid = update.effective_user.id
+    if not is_tester(uid):
         return
+    from bot.keyboards import dynamic_user_kb
+    await update.message.reply_text("✅ تم تحديث الأزرار. زر «الدوام» يفتح البطاقة مباشرة من الآن.",
+                                    reply_markup=dynamic_user_kb(uid))
     await update.message.reply_text(
         "🗓️ *الدوام*\n\nاضغط الزر لفتح البطاقة:",
         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(

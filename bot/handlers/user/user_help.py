@@ -28,7 +28,7 @@ async def user_refresh(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     await update.message.reply_text(
         "✅ تم تحديث الصفحة",
-        reply_markup=user_main_kb()
+        reply_markup=user_main_kb(user_id)
     )
 
 

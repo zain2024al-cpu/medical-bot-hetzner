@@ -208,3 +208,33 @@ def test_keyboard_button_opens_card_for_testers_only(env, monkeypatch):
     assert button(OTHER).web_app is None
     monkeypatch.delenv("MINIAPP_URL")                      # البوت الحالي: لا تغيير
     assert button(UID).web_app is None
+
+
+def test_no_screen_sends_the_old_keyboard():
+    """لوحة بلا معرّف المترجم تعيد الأزرار النصّية القديمة فلا يفتح «الدوام» البطاقة."""
+    from pathlib import Path
+    bad = [str(p) for d in ("bot", "core", "shared", "services") for p in Path(d).rglob("*.py")
+           if "reply_markup=user_main_kb()" in p.read_text(encoding="utf-8")]
+    assert not bad
+
+
+def test_refresh_and_old_button_bring_the_direct_button(env):
+    from telegram.ext import ApplicationHandlerStop
+    from bot.handlers.shared import shared_refresh  # noqa: F401  (يُستورد بلا أخطاء)
+    from bot.handlers.user.user_help import user_refresh
+    from miniapp.handlers import on_attendance
+    sent = []
+
+    async def reply_text(text, reply_markup=None, **k):
+        sent.append(reply_markup)
+    upd = SimpleNamespace(effective_user=SimpleNamespace(id=UID), message=SimpleNamespace(reply_text=reply_text))
+    ctx = SimpleNamespace(user_data={}, bot=env.bot)
+
+    def direct(kb):
+        return any(getattr(b, "web_app", None) and "/attendance?k=" in b.web_app.url for r in kb.keyboard for b in r)
+    asyncio.run(user_refresh(upd, ctx))
+    assert direct(sent[-1])
+    sent.clear()
+    with pytest.raises(ApplicationHandlerStop):
+        asyncio.run(on_attendance(upd, ctx))
+    assert direct(sent[0]) and sent[1].inline_keyboard[0][0].web_app.url.endswith("/attendance")
