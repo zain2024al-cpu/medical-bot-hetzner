@@ -11,37 +11,89 @@
 /*@shared*/
 </style>
 <style>
-/* ما يخص الدوام فقط — الباقي من تنسيق بطاقة التقرير */
+/* ما يخص الدوام فقط — الألوان والحقول من تنسيق بطاقة التقرير.
+   لكل حالة لون (--c) تُشتق منه أيقونتها الزجاجية وخلفيتها عند الاختيار. */
+:root{--present:#14806f;--absent:#c4474d;--emergency:#a86c0c;--leave:#3f6bbd}
+:root[data-theme="dark"]{--present:#6fd8c6;--absent:#ff9a96;--emergency:#f0c069;--leave:#9dbcff}
 main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px))}
-.who{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--hero-glass);border:1px solid var(--hero-edge);border-radius:16px;padding:10px 14px}
-.who small{display:block;color:var(--hero-sub);font-size:14px}
-.who b{font-weight:600}
-.cat{position:relative;min-height:104px}
-.cat:disabled{opacity:.5;cursor:default}
-.cat.on{color:var(--btn-text);border-color:transparent;background:linear-gradient(150deg,var(--fill2),var(--fill));opacity:1}
-.cat.on .ico{color:inherit}
-.cat.on::after{content:"✓";position:absolute;top:12px;inset-inline-end:14px;font-size:20px;line-height:1.3}
-.notice{display:flex;gap:12px;align-items:flex-start;margin-bottom:14px;padding:14px 16px;border-radius:18px;border:1px solid color-mix(in srgb,var(--brass) 55%,transparent);background:color-mix(in srgb,var(--brass) 14%,var(--bg))}
-.notice .ico{width:24px;height:24px;color:var(--brass);margin-top:2px}
-.notice b{display:block;font:600 16px/1.5 var(--display)}
-.notice p{margin:2px 0 0}
-#status{margin:0 0 14px;color:var(--hint)}
-#status.set{color:var(--text);font-weight:600}
-.act{width:100%;min-height:50px;margin-top:12px;border-radius:16px;border:1px solid var(--btn);background:none;color:var(--btn);font:inherit;font-weight:600}
+[data-c=present]{--c:var(--present)}[data-c=absent]{--c:var(--absent)}[data-c=emergency]{--c:var(--emergency)}[data-c=leave]{--c:var(--leave)}
+.ico .soft{fill:currentColor;fill-opacity:.2;stroke:none}
+
+.hero{padding-bottom:26px;border-radius:0 0 32px 32px}
+.hero h1{font-size:20px}
+.now{display:flex;align-items:center;gap:16px}
+.orb{flex:none;width:76px;height:76px;border-radius:26px;display:grid;place-items:center;background:var(--hero-glass);border:1px solid var(--hero-edge);
+  box-shadow:inset 0 1px 0 var(--hero-edge),0 14px 28px -16px rgba(4,48,44,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.orb .ico{width:38px;height:38px;stroke-width:1.5}
+.now b{display:block;font:600 24px/1.45 var(--display)}
+.now p{margin:0;color:var(--hero-sub);font-size:15px}
+.meta{display:flex;justify-content:space-between;gap:12px;margin-top:18px;padding-top:12px;border-top:1px solid var(--hero-edge);font-size:15px}
+.meta b{font-weight:600}
+
+.notice{display:flex;gap:10px;align-items:center;margin:0 2px 18px;font-size:15px}
+.notice .ico{width:24px;height:24px;color:var(--emergency)}
+.notice p{margin:0}
+
+#kinds{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.kind{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:148px;padding:16px 10px;border-radius:26px;
+  border:1px solid var(--line);background:var(--bg);color:var(--text);box-shadow:var(--shadow);font:600 17px/1.3 var(--display);transition:transform .15s,border-color .2s,background .2s}
+.kind:active:not(:disabled){transform:scale(.97)}
+.glass{display:grid;place-items:center;width:66px;height:66px;border-radius:23px;color:var(--c);
+  background:linear-gradient(150deg,color-mix(in srgb,var(--c) 24%,transparent),color-mix(in srgb,var(--c) 7%,transparent));
+  border:1px solid color-mix(in srgb,var(--c) 26%,transparent);box-shadow:inset 0 1px 0 var(--glass-shine)}
+.glass .ico{width:34px;height:34px;stroke-width:1.5}
+.kind.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 11%,var(--bg));box-shadow:inset 0 0 0 1px var(--c),var(--shadow)}
+.kind .tick{position:absolute;top:12px;inset-inline-end:12px;width:26px;height:26px;border-radius:50%;display:none;place-items:center;background:var(--c);color:var(--bg)}
+.kind.on .tick{display:grid}.tick .ico{width:16px;height:16px;stroke-width:2.6}
+.kind:disabled:not(.on){opacity:.45;cursor:default}
+
+.act{width:100%;min-height:52px;border-radius:18px;border:1px solid color-mix(in srgb,var(--btn) 45%,transparent);background:none;color:var(--btn);font:inherit;font-weight:600}
 .act.main{border:0;color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2));font:600 18px var(--display)}
-.act.danger{border-color:var(--danger);color:var(--danger)}
+.act.danger{border:0;color:var(--bg);background:var(--absent)}
 .act:disabled{opacity:.6}
-#confirm p{margin:16px 0 0;font-weight:600}
-#confirm div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-#days{margin-top:10px}
-#span{color:var(--text)}
-#done p{margin:0}
-#upBtns{display:grid;gap:8px}
-#upBtns .upbtn{min-height:54px;padding:10px 14px;justify-content:space-between}
-#tiles .tile{aspect-ratio:auto;height:112px;padding-bottom:26px}
-#tiles .tile img{height:calc(100% - 24px)}
-#tiles .kind{position:absolute;inset-inline:0;bottom:0;height:24px;line-height:24px;font-size:12px;color:var(--text);background:var(--sec)}
-#tiles .st{bottom:28px}
+#undo{margin-top:12px;border-color:transparent}
+
+/* النوافذ السفلية: طلب الإجازة وتأكيد الغياب */
+.veil{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(4,30,27,.58)}
+.pane{width:100%;max-width:640px;max-height:94%;margin:0 auto;display:flex;flex-direction:column;background:var(--page);border-radius:30px 30px 0 0;outline:none;animation:up .24s cubic-bezier(.2,.8,.3,1)}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+.pane-head{display:flex;align-items:center;gap:12px;padding:16px 16px 12px}
+.pane-head .glass{width:46px;height:46px;border-radius:16px}.pane-head .glass .ico{width:25px;height:25px}
+.pane-head h2{flex:1;margin:0;font:600 20px/1.4 var(--display)}
+.x{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--hint);font-size:22px;line-height:1;padding:0}
+.pane-body{overflow:auto;overscroll-behavior:contain;padding:4px 16px 16px}
+.pane-foot{padding:10px 16px max(16px,env(safe-area-inset-bottom),var(--tg-safe-area-inset-bottom,0px))}
+.pane input,.pane textarea{background:var(--bg)}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.pair .f{margin-bottom:0}
+.step{display:flex;align-items:center;border:1px solid var(--line);border-radius:14px;background:var(--bg);overflow:hidden}
+.step button{flex:none;width:46px;min-height:50px;border:0;background:none;color:var(--btn);font:400 26px/1 var(--body);padding:0}
+.step input{border:0;border-radius:0;padding:12px 0;text-align:center;font-weight:600;font-size:18px;min-height:48px}
+.step input:focus{box-shadow:none}.step:focus-within{border-color:var(--btn)}
+.err .step{border-color:var(--danger)}
+#span{display:flex;align-items:center;gap:8px;min-height:24px;margin:10px 2px 18px;font-size:15px;color:var(--hint)}
+label.l small{font-weight:400;font-size:14px;color:var(--hint)}
+#upBtns{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.up{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;min-height:112px;padding:14px 4px 10px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:600 14px/1.35 var(--body);--c:var(--btn)}
+.up .glass{width:48px;height:48px;border-radius:17px}.up .glass .ico{width:26px;height:26px}
+.up i{position:absolute;top:8px;inset-inline-end:8px;min-width:22px;height:22px;border-radius:11px;padding:0 6px;background:var(--btn);color:var(--bg);font:600 13px/22px var(--body);display:none}
+.up.has{border-color:var(--btn)}.up.has i{display:block}
+#tiles{display:grid;grid-template-columns:none;gap:8px;margin-top:0}
+#tiles:not(:empty){margin-top:12px}
+.file{display:flex;align-items:center;gap:12px;padding:8px;border-radius:16px;background:var(--bg);border:1px solid var(--line)}
+.file .pic{flex:none;width:46px;height:46px;border-radius:12px;object-fit:cover;display:grid;place-items:center;background:var(--sec);color:var(--btn)}
+.file div{flex:1;min-width:0}.file b{display:block;font-weight:600;font-size:15px}
+.file small{display:block;color:var(--hint);font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file .again{border:0;background:none;color:var(--danger);font:inherit;font-size:14px;font-weight:600;min-height:44px}
+.file .x{border:0;background:none}
+#confirm .pane-body{text-align:center;padding:26px 24px 8px}
+#confirm .glass{margin:0 auto 14px}
+#confirm h2{margin:0 0 6px;font:600 20px/1.45 var(--display)}#confirm p{margin:0;color:var(--hint)}
+#confirm .pane-foot{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#done{display:flex;align-items:center;gap:14px;margin-top:18px;outline:none}
+#done .glass{flex:none;width:50px;height:50px;border-radius:18px}#done .glass .ico{width:27px;height:27px}
+#done b{font:600 16px/1.5 var(--display)}#done p{margin:2px 0 0;font-size:15px;color:var(--hint)}
+@media (prefers-reduced-motion:reduce){.pane{animation:none}.kind{transition:none}}
 </style>
 </head>
 <body>
@@ -51,31 +103,34 @@ main{padding-bottom:max(28px,env(safe-area-inset-bottom),var(--tg-safe-area-inse
   <div id="form" class="hidden">
     <header class="hero">
       <div class="hero-top"><h1>الدوام</h1><button type="button" id="themeBtn"></button></div>
-      <div class="who"><span><small>اليوم</small><b id="day"></b></span><b id="name"></b></div>
+      <div class="now"><span class="orb" id="orb"></span><div aria-live="polite"><b id="headline"></b><p id="status"></p></div></div>
+      <div class="meta"><b id="name"></b><span id="day"></span></div>
     </header>
-    <div class="notice" role="note"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h3l8 4.500v-13L7 10zM18.500 9.500a4 4 0 0 1 0 5M8 14l1.500 5h2"/></svg>
-      <div><b>تعميم</b><p>يجب تسجيل الحالة يومياً قبل الساعة 8 مساءً.</p></div></div>
-    <div class="card">
-      <h2>دوام اليوم</h2>
-      <p id="status"></p>
-      <div class="cats" id="kinds"></div>
-      <div id="confirm" class="hidden"><p>تسجيل غيابك اليوم؟ ستصل الإدارة رسالة بذلك.</p>
-        <div><button type="button" class="act danger" id="absYes">نعم، غائب</button><button type="button" class="act" id="absNo">تراجع</button></div></div>
-      <button type="button" class="act hidden" id="undo">إلغاء التسجيل</button>
-    </div>
-    <div class="card hidden" id="leave">
-      <h2>طلب إجازة</h2>
-      <div class="f" id="f-start"><label class="l" for="start">تبدأ يوم <span class="req">*</span></label><input type="date" id="start"><div class="emsg">اختر تاريخ البداية</div></div>
-      <div class="f" id="f-days"><label class="l" for="days">عدد الأيام <span class="req">*</span></label>
-        <div class="chips" id="dayChips"></div><input type="text" inputmode="numeric" maxlength="2" id="days" placeholder="أو اكتب العدد"><div class="emsg" id="daysErr"></div><div class="note" id="span"></div></div>
-      <div class="f" id="f-reason"><label class="l" for="reason">السبب <span class="req">*</span></label><textarea id="reason" maxlength="1000" placeholder="مرض، ظرف عائلي، سفر…"></textarea><div class="emsg">اكتب سبب الإجازة</div></div>
-      <div class="f"><label class="l">المرفقات (اختياري)</label><div id="upBtns"></div>
-        <input type="file" id="fileInput" class="hidden" multiple accept="image/*,application/pdf">
-        <div class="files" id="tiles"></div></div>
-      <button type="button" class="act main" id="send">إرسال الطلب للإدارة</button>
-    </div>
-    <div class="card hidden" id="done" tabindex="-1"><h2>تم إرسال طلب الإجازة</h2><p id="doneText"></p></div>
+    <div class="notice" role="note"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="soft" d="M4 10v4h3l8 4.500v-13L7 10z"/><path d="M4 10v4h3l8 4.500v-13L7 10zM18.500 9.500a4 4 0 0 1 0 5M8 14l1.500 5h2"/></svg><p><b>تعميم:</b> يجب تسجيل الحالة يومياً قبل الساعة 8 مساءً.</p></div>
+    <div id="kinds"></div>
+    <button type="button" class="act hidden" id="undo">إلغاء التسجيل</button>
+    <div class="card hidden" id="done" tabindex="-1" data-c="leave"><span class="glass" id="doneIcon"></span><div><b>تم إرسال طلب الإجازة</b><p id="doneText"></p></div></div>
   </div>
+</main>
+<div class="veil hidden" id="confirm"><div class="pane" role="dialog" aria-modal="true" aria-labelledby="cfT" tabindex="-1" data-c="absent">
+  <div class="pane-body"><span class="glass" id="cfIcon"></span><h2 id="cfT">تسجيل غيابك اليوم؟</h2><p>ستصل الإدارة رسالة بذلك.</p></div>
+  <div class="pane-foot"><button type="button" class="act danger" id="absYes">نعم، غائب</button><button type="button" class="act" id="absNo">تراجع</button></div>
+</div></div>
+<div class="veil hidden" id="leave"><div class="pane" role="dialog" aria-modal="true" aria-labelledby="lvT" tabindex="-1">
+  <div class="pane-head" data-c="leave"><span class="glass" id="lvIcon"></span><h2 id="lvT">طلب إجازة</h2><button type="button" class="x" id="lvX" aria-label="إغلاق">×</button></div>
+  <div class="pane-body">
+    <div class="pair">
+      <div class="f" id="f-start"><label class="l" for="start">تبدأ يوم</label><input type="date" id="start"><div class="emsg">اختر تاريخ البداية</div></div>
+      <div class="f" id="f-days"><label class="l" for="days">عدد الأيام</label>
+        <div class="step"><button type="button" id="more" aria-label="زيادة يوم">+</button><input type="text" inputmode="numeric" maxlength="2" id="days"><button type="button" id="less" aria-label="إنقاص يوم">−</button></div><div class="emsg" id="daysErr"></div></div>
+    </div>
+    <div id="span"></div>
+    <div class="f" id="f-reason"><label class="l" for="reason">السبب</label><textarea id="reason" maxlength="1000" placeholder="اختبارات، مرض، ظرف عائلي…"></textarea><div class="emsg">اكتب سبب الإجازة</div></div>
+    <div class="f"><label class="l">المرفقات <small>اختياري، صور أو PDF</small></label><div id="upBtns"></div>
+      <input type="file" id="fileInput" class="hidden" multiple accept="image/*,application/pdf"><div id="tiles"></div></div>
+  </div>
+  <div class="pane-foot"><button type="button" class="act main" id="send">إرسال الطلب للإدارة</button></div>
+</div></div>
 </main>
 <script>
 "use strict";
@@ -90,11 +145,17 @@ const KEY = (()=>{ const u=new URL(location.href); let k=u.searchParams.get("k")
 const INIT = (tg && tg.initData) || (KEY ? "key:"+KEY : DEMO ? "demo" : "");
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
-const ICON = {
-  present:'<circle cx="12" cy="12" r="8.500"/><path d="M8 12.300l2.800 2.800L16 9.500"/>',
-  absent:'<circle cx="12" cy="12" r="8.500"/><path d="M9 9l6 6M15 9l-6 6"/>',
-  emergency:'<path d="M3 12h4l2.500-6.500 4.500 13 2.500-6.500H21"/>',
-  leave:'<rect x="4" y="5" width="16" height="16" rx="2.500"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>',
+const ICON = {          // .soft: الطبقة الشفافة خلف الخط
+  none:'<circle class="soft" cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3 2"/>',
+  present:'<path class="soft" d="M12 3l7.500 2.800v5.700c0 4.500-3 7.900-7.500 9.500-4.500-1.600-7.500-5-7.500-9.500V5.800z"/><path d="M12 3l7.500 2.800v5.700c0 4.500-3 7.900-7.500 9.500-4.500-1.600-7.500-5-7.500-9.500V5.800z"/><path d="M8.700 12l2.400 2.400 4.300-4.600"/>',
+  absent:'<circle class="soft" cx="10" cy="8" r="4"/><path class="soft" d="M3 20.500c.7-4 3.300-6 7-6 1.500 0 2.800.3 3.900 1v5z"/><circle cx="10" cy="8" r="4"/><path d="M3 20.500c.7-4 3.300-6 7-6 1.200 0 2.300.2 3.200.6M16.500 16.500l4.500 4.500M21 16.500L16.500 21"/>',
+  emergency:'<path class="soft" d="M6 17v-5a6 6 0 0 1 12 0v5z"/><path d="M6 17v-5a6 6 0 0 1 12 0v5M4 20.500h16M4.500 17h15M12 3V1.800M4.700 6.200l-1-.8M19.300 6.200l1-.8M12 9.800v4M10 11.800h4"/>',
+  leave:'<rect class="soft" x="4" y="5" width="16" height="16" rx="3.500"/><rect x="4" y="5" width="16" height="16" rx="3.500"/><path d="M4 10h16M8.500 3v4M15.500 3v4M9 15.500h6"/>',
+  work:'<rect class="soft" x="5" y="4.500" width="14" height="16.500" rx="3"/><rect x="5" y="4.500" width="14" height="16.500" rx="3"/><path d="M9 4.500V3h6v1.500M8.800 13l2.200 2.200 4.200-4.400"/>',
+  exam:'<rect class="soft" x="4" y="4" width="16" height="16" rx="3"/><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M4 14.500h16M10 9v11"/>',
+  permission:'<path class="soft" d="M6 3h8l4.500 4.500V21H6z"/><path d="M14 3H7.500A1.500 1.500 0 0 0 6 4.500v15A1.500 1.500 0 0 0 7.500 21H17a1.500 1.500 0 0 0 1.500-1.500v-12zM14 3v4.500h4.500M9.300 14.300l2 2 3.700-4"/>',
+  other:'<path class="soft" d="M8 8h8v9a4 4 0 0 1-8 0z"/><path d="M17.500 8v8.500a5.500 5.500 0 0 1-11 0V7a3.700 3.700 0 0 1 7.400 0v9a1.900 1.900 0 0 1-3.800 0V8.500"/>',
+  tick:'<path d="M6 12.500l4 4 8-9"/>',
   sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/>',
   moon:'<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>',
 };
@@ -122,51 +183,58 @@ const post=(path,data)=>api(path,{method:"POST",body:JSON.stringify(data)});
 
 // ── دوام اليوم ───────────────────────────────────────────────────────────────
 const LABEL={present:"حضور",absent:"غياب",emergency:"طوارئ",leave:"طلب إجازة"};
-const TEXT={present:"سُجّل حضورك اليوم. لا تنسَ رفع تقاريرك.",absent:"سُجّل غيابك اليوم.",emergency:"سُجّل اليوم طوارئ."};
+const HEAD={present:["أنت حاضر اليوم","لا تنسَ رفع تقاريرك"],absent:["غائب اليوم","سُجّل غيابك لليوم"],emergency:["طوارئ اليوم","سُجّلت حالتك لليوم"],leave:["إجازة اليوم","إجازتك معتمدة"]};
 let S=null, busy=false;
 const btns={};
+const glass=(n)=>{ const g=el("span","glass"); g.append(icon(n)); return g; };
 for(const k of Object.keys(LABEL)){
-  const b=el("button","cat"); b.type="button"; b.append(icon(k),el("span",null,LABEL[k])); btns[k]=b; $("kinds").append(b);
-  b.addEventListener("click",()=> k==="leave"?toggleLeave() : k===S.kind?null : k==="absent"?$("confirm").classList.remove("hidden") : mark(k,true));
+  const b=el("button","kind"), tick=el("span","tick"); b.type="button"; b.dataset.c=k; tick.append(icon("tick")); b.append(glass(k),el("span",null,LABEL[k]),tick); btns[k]=b; $("kinds").append(b);
+  b.addEventListener("click",()=> k==="leave"?openPane("leave") : k===S.kind?null : k==="absent"?openPane("confirm") : mark(k,true));
 }
+$("cfIcon").append(icon("absent")); $("lvIcon").append(icon("leave")); $("doneIcon").append(icon("leave"));
+btns.leave.setAttribute("aria-haspopup","dialog");
+
+// النوافذ السفلية: زر الرجوع في تيليجرام والضغط خارجها يغلقانها، وما كُتب يبقى
+let pane=null, opener=null;
+function openPane(id){ if(pane) return; pane=id; opener=document.activeElement; $(id).classList.remove("hidden"); document.body.style.overflow="hidden"; $(id).querySelector(".pane").focus({preventScroll:true}); if(tg&&tg.BackButton){ tg.BackButton.onClick(closePane); tg.BackButton.show(); } }
+function closePane(){ if(!pane) return; $(pane).classList.add("hidden"); pane=null; document.body.style.overflow=""; if(tg&&tg.BackButton){ tg.BackButton.offClick(closePane); tg.BackButton.hide(); } if(opener) opener.focus({preventScroll:true}); }
+["confirm","leave"].forEach(id=>$(id).addEventListener("click",(e)=>{ if(e.target===$(id)) closePane(); }));
+document.addEventListener("keydown",(e)=>{ if(e.key==="Escape") closePane(); });
+
+const reportsText=(n)=>n===1?"رفعت تقريراً واحداً":n===2?"رفعت تقريرين":"رفعت "+n+(n<11?" تقارير":" تقريراً");
 function render(){
   $("day").textContent=S.day_label; $("name").textContent=S.name;
   const locked=S.locked, own=!locked&&!!S.kind;
-  $("status").textContent = S.kind==="work" ? "لديك "+(S.reports===1?"تقرير واحد":S.reports===2?"تقريران":S.reports+(S.reports<11?" تقارير":" تقريراً"))+" اليوم، ويُحسب يوم عمل تلقائياً."
-    : S.kind==="leave" ? "اليوم إجازة معتمدة."
-    : locked ? "سجّلت الإدارة غيابك اليوم. للاستفسار تواصل مع الإدارة."
-    : S.kind ? TEXT[S.kind] : "لم تسجّل شيئاً بعد. اختر:";
-  $("status").classList.toggle("set",!!S.kind);
-  for(const k of Object.keys(TEXT)){ const on=k===S.kind; btns[k].classList.toggle("on",on); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy||locked; }
-  $("undo").classList.toggle("hidden",!own); $("undo").disabled=busy; $("absYes").disabled=busy;
+  const [head,sub] = S.kind==="work" ? ["يوم عمل",reportsText(S.reports)+" اليوم"]
+    : S.kind==="absent"&&locked ? ["غائب اليوم","سجّلته الإدارة. للاستفسار تواصل معها"] : HEAD[S.kind] || ["لم تسجّل اليوم بعد","اختر حالتك من الأزرار"];
+  $("headline").textContent=head; $("status").textContent=sub; $("orb").replaceChildren(icon(S.kind||"none"));
+  for(const k of ["present","absent","emergency"]){ const on=k===S.kind; btns[k].classList.toggle("on",on); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy||locked; }
+  $("undo").classList.toggle("hidden",!own); $("undo").disabled=busy;
 }
 async function mark(kind,on){
-  if(busy) return; busy=true; $("confirm").classList.add("hidden"); render();
+  if(busy) return; busy=true; render();
   try{ S=(await post("/api/attendance/mark",{kind,on,day:S.day})).state; if(!on) toast("أُلغي التسجيل"); }
   catch(e){ toast(e.message,6000); try{ S=await api("/api/attendance"); }catch(_){} }
   busy=false; render();
 }
 $("undo").addEventListener("click",()=>mark(S.kind,false));
-$("absYes").addEventListener("click",()=>mark("absent",true));
-$("absNo").addEventListener("click",()=>$("confirm").classList.add("hidden"));
+$("absYes").addEventListener("click",()=>{ closePane(); mark("absent",true); });
+$("absNo").addEventListener("click",closePane);
 
 // ── طلب الإجازة ──────────────────────────────────────────────────────────────
-function toggleLeave(){
-  const open=$("leave").classList.toggle("hidden")===false; btns.leave.classList.toggle("open",open); btns.leave.setAttribute("aria-expanded",open);
-  $("confirm").classList.add("hidden");
-  if(open){ $("done").classList.add("hidden"); $("leave").scrollIntoView({behavior:"smooth",block:"start"}); }
-}
+$("lvX").addEventListener("click",closePane);
 const DAY=86400000, fmt=(d)=>new Intl.DateTimeFormat("ar-u-nu-latn",{weekday:"long",day:"numeric",month:"long",timeZone:"UTC"}).format(d);
 const digits=(v)=>v.replace(/[٠-٩]/g,c=>"٠١٢٣٤٥٦٧٨٩".indexOf(c));
 const startOk=()=>{ const v=$("start").value; return !!v && v>=S.leave.min && v<=S.leave.max; };
 const daysVal=()=>{ const v=digits($("days").value.trim()); return /^\d+$/.test(v)&&+v>=1&&+v<=S.leave.max_days ? +v : null; };
-[1,2,3,4,5,7,10,14].forEach(n=>{ const c=el("button","chip",String(n)); c.type="button"; c.dataset.n=n; c.addEventListener("click",()=>{ $("days").value=n; onDays(); }); $("dayChips").append(c); });
+const step=(d)=>{ $("days").value=Math.min(S.leave.max_days,Math.max(1,(daysVal()||0)+d)); onDays(); };
+$("more").addEventListener("click",()=>step(1)); $("less").addEventListener("click",()=>step(-1));
 function onDays(){
-  const n=daysVal(); $("dayChips").querySelectorAll(".chip").forEach(c=>c.classList.toggle("on",+c.dataset.n===n));
+  const n=daysVal();
   if(n) $("f-days").classList.remove("err");
   if(startOk()) $("f-start").classList.remove("err");
   const a=startOk()?new Date($("start").value+"T00:00:00Z"):null;
-  $("span").textContent = a&&n ? (n===1 ? "الإجازة "+fmt(a) : "من "+fmt(a)+" إلى "+fmt(new Date(+a+(n-1)*DAY))) : "";
+  $("span").textContent = a&&n ? (n===1 ? "يوم "+fmt(a)+" فقط" : "من "+fmt(a)+" إلى "+fmt(new Date(+a+(n-1)*DAY))) : "";
 }
 $("days").addEventListener("input",onDays); $("start").addEventListener("change",onDays);
 $("reason").addEventListener("input",()=>$("f-reason").classList.remove("err"));
@@ -175,12 +243,12 @@ let files=[], queue=Promise.resolve(), pickKind=null;
 const kindName=(k)=>S.leave.file_kinds.find(x=>x.key===k).label;
 function tiles(){
   $("tiles").replaceChildren(...files.map(f=>{
-    const t=el("div","tile"+(f.status==="up"?" busy":""));
-    if(f.url){ const i=el("img"); i.src=f.url; i.alt=f.name; t.append(i); } else t.append(el("div","ic","📄"),el("div","nm",f.name));
-    const st=el("span","st"+(f.status==="bad"?" bad":""),f.status==="up"?"جاري الرفع":f.status==="ok"?"✓":"أعد المحاولة"); if(f.status==="bad") st.addEventListener("click",()=>upload(f));
-    const x=el("button","rm","×"); x.type="button"; x.setAttribute("aria-label","حذف "+f.name); x.addEventListener("click",()=>{ files=files.filter(o=>o!==f); if(f.url) URL.revokeObjectURL(f.url); tiles(); });
-    t.append(st,x,el("div","kind",kindName(f.kind))); return t; }));
-  $("upBtns").querySelectorAll("i").forEach(i=>{ const n=files.filter(f=>f.kind===i.dataset.kind).length; i.textContent=n?"✓ "+n:"+"; });
+    const t=el("div","file"); let pic; if(f.url){ pic=el("img","pic"); pic.src=f.url; pic.alt=""; } else { pic=el("span","pic"); pic.append(icon(f.kind)); }
+    const d=el("div"); d.append(el("b",null,kindName(f.kind)),el("small",null,f.status==="up"?"جاري الرفع…":f.status==="bad"?"لم يُرفع":f.name)); t.append(pic,d);
+    if(f.status==="bad"){ const a=el("button","again","أعد المحاولة"); a.type="button"; a.addEventListener("click",()=>upload(f)); t.append(a); }
+    const x=el("button","x","×"); x.type="button"; x.setAttribute("aria-label","حذف "+f.name); x.addEventListener("click",()=>{ files=files.filter(o=>o!==f); if(f.url) URL.revokeObjectURL(f.url); tiles(); });
+    t.append(x); return t; }));
+  $("upBtns").querySelectorAll(".up").forEach(b=>{ const n=files.filter(f=>f.kind===b.dataset.kind).length; b.classList.toggle("has",n>0); b.querySelector("i").textContent=n; });
 }
 async function upload(f){
   if(!files.includes(f)) return;
@@ -191,7 +259,7 @@ async function upload(f){
   tiles();
 }
 function uploadButtons(){
-  S.leave.file_kinds.forEach(k=>{ const b=el("button","upbtn"), i=el("i",null,"+"); i.style.fontStyle="normal"; i.dataset.kind=k.key; b.type="button"; b.append(el("span",null,k.label),i);
+  S.leave.file_kinds.forEach(k=>{ const b=el("button","up"); b.type="button"; b.dataset.kind=k.key; b.append(glass(k.key),el("span",null,k.label),el("i"));
     b.addEventListener("click",()=>{ pickKind=k.key; $("fileInput").click(); }); $("upBtns").append(b); });
 }
 $("fileInput").addEventListener("change",(e)=>{
@@ -212,7 +280,7 @@ $("send").addEventListener("click",async()=>{
   try{
     const r=await post("/api/attendance/leave",{start:$("start").value,days:n,reason,files:files.map(f=>({id:f.id,kind:f.kind}))});
     $("doneText").textContent="طلب رقم "+r.id+": "+$("span").textContent+". "+(r.notified?"ستصلك رسالة عند الموافقة أو الرفض.":"تعذّر إشعار الإدارة تلقائياً، أبلغهم مباشرة.");
-    toggleLeave(); files=[]; tiles(); $("days").value=""; $("reason").value=""; onDays(); $("done").classList.remove("hidden"); $("done").focus();
+    closePane(); files=[]; tiles(); $("days").value="1"; $("reason").value=""; onDays(); $("done").classList.remove("hidden"); $("done").focus(); $("done").scrollIntoView({behavior:"smooth",block:"end"});
   }catch(e){ toast(e.message,6000); }
   b.disabled=false; b.textContent="إرسال الطلب للإدارة";
 });
@@ -221,7 +289,7 @@ $("send").addEventListener("click",async()=>{
   if(!INIT){ $("loading").textContent="افتح هذه البطاقة من زر البوت داخل تيليجرام."; return; }
   try{ S=await api("/api/attendance"); }catch(e){ $("loading").textContent=e.message; return; }
   $("start").min=S.leave.min; $("start").max=S.leave.max; $("start").value=S.day; $("daysErr").textContent="اكتب عدداً من 1 إلى "+S.leave.max_days;
-  uploadButtons(); render(); $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
+  $("days").value="1"; onDays(); uploadButtons(); render(); $("loading").classList.add("hidden"); $("form").classList.remove("hidden");
 })();
 </script>
 </body>
