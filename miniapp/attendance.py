@@ -18,6 +18,7 @@ _REFUSED = {
     "has_reports": "لديك تقارير اليوم، ويُحسب يوم عمل تلقائياً",
     "has_leave": "اليوم إجازة معتمدة",
     "is_absent": "اليوم مسجّل غياباً من الإدارة. للاستفسار تواصل مع الإدارة",
+    "off_day": "اليوم عطلة رسمية، ولا يُسجَّل فيه غياب",
     "not_allowed": "يمكن التسجيل لليوم فقط",
 }
 
@@ -37,6 +38,7 @@ def state(tg_id: int) -> dict:
         kind = "work"
     lo, hi = _limits()
     return {"name": ta.ensure_linked_name(tg_id), "day": today.isoformat(), "day_label": ta.day_label(today),
+            "off": ta.is_off_day(today),            # عطلة أسبوعية: التسجيل لمن نزل يغطي فقط
             "kind": kind, "reports": reports, "at": at.strftime("%H:%M") if at else None,
             "locked": kind in ("work", "leave") or (kind == "absent" and not by_self),
             "leave": {"min": lo.isoformat(), "max": hi.isoformat(), "max_days": ta.MAX_LEAVE_DAYS,

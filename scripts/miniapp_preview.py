@@ -57,6 +57,8 @@ async def att_page(r):
 
 
 async def att(r):
+    q = r.headers.get("Referer", "")            # ‎/attendance?demo=1&sun=1 ⇒ يوم عطلة
+    ATT.update(off="sun=1" in q, day_label="الأحد 27-12-2026" if "sun=1" in q else "الخميس 24-12-2026")
     return web.json_response(ATT)
 
 

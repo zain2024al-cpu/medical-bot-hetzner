@@ -50,7 +50,7 @@ def test_week_summary_all_kinds(SL):
     assert ta.set_emergency(ME, "علي أحمد", MON + timedelta(days=6)) == "ok"
 
     a = ta.summarize(MON, MON + timedelta(days=6), ["علي احمد"])["علي احمد"]
-    assert a == {"work": 2, "emergency": 2, "leave": 1, "absent": 1, "off": 1, "scheduled": 6}
+    assert a == {"work": 2, "cover": 0, "emergency": 2, "leave": 1, "absent": 1, "off": 1, "scheduled": 6}
     assert ta.day_status(ME, MON + timedelta(days=2)) == "absent"
     assert ta.day_status(ME, MON + timedelta(days=4)) == "off"
 
@@ -125,7 +125,7 @@ def test_daily_board(SL):
     assert board == {ME: "emergency", OTHER: "none"}
 
 
-def test_evaluation_attach_and_pdf_excel(SL):
+def test_evaluation_attach_and_pdf_excel(SL, monkeypatch):
     from bot.handlers.admin import admin_evaluation as ev
     ta.set_linked_name(ME, "علي أحمد")
     _report(SL, MON)
@@ -145,6 +145,15 @@ def test_evaluation_attach_and_pdf_excel(SL):
     hdr = [c.value for c in ws[4]]
     assert hdr[-3:] == ["🚑 طوارئ فقط", "🌴 إجازة", "❌ غياب"]
     assert [c.value for c in ws[5]][-3:] == [1, 0, 4]
+    # تغطية العطلة (الجمعة هنا) عدّاد مستقل بجانب أيام العمل
+    _report(SL, MON + timedelta(days=4))
+    ev._attach_attendance(results, MON, MON + timedelta(days=6))
+    assert results[0]["cover_days"] == 1
+    ws = load_workbook(io.BytesIO(ev._generate_excel(results, "ديسمبر 2026", 2026, 12))).worksheets[0]
+    assert {h.value: v.value for h, v in zip(ws[4], ws[5])}["تغطية العطلة"] == 1
+    assert ev._generate_pdf(results, "ديسمبر 2026", 2026, 12, "07/12/2026", "13/12/2026")[0][:4] == b"%PDF"
+    monkeypatch.setenv("ATTENDANCE_OFF_DAYS", "sun")
+    assert ta.cover_label() == "تغطية الأحد"
 
 
 def test_reminders_skip_emergency_and_reporters(SL, monkeypatch):
@@ -401,7 +410,7 @@ def test_sunday_is_default_off_and_sunday_cover_counts_as_work(SL, monkeypatch):
     _report(SL, sun, name="علي")                       # نزل الأحد يغطي
     a = ta.summarize(sat, sun, ["علي"])["علي"]
     # السبت بلا شيء ⇒ غياب • الأحد بتقرير ⇒ عمل (لا يُحسب عطلة)
-    assert (a["work"], a["absent"], a["off"]) == (1, 1, 0)
+    assert (a["work"], a["cover"], a["absent"], a["off"]) == (1, 1, 1, 0)
     # أحد بلا تقرير ⇒ عطلة لا غياب
     b = ta.summarize(MON - timedelta(days=1), MON - timedelta(days=1), ["علي"])
     assert (b["علي"]["absent"], b["علي"]["off"]) == (0, 1)

@@ -183,6 +183,7 @@ def _attach_attendance(results, start, end):
         it.setdefault("emergency_days", 0)
         it.setdefault("leave_days", 0)
         it.setdefault("absent_days", 0)
+        it.setdefault("cover_days", 0)
         it["has_attendance"] = False
     if not results or not start or not end:
         return results
@@ -196,6 +197,7 @@ def _attach_attendance(results, start, end):
             a = summ.get(ta.normalize_name(it.get("translator_name") or ""))
             if a:
                 it["emergency_days"], it["leave_days"], it["absent_days"] = a["emergency"], a["leave"], a["absent"]
+                it["cover_days"] = a["cover"]
                 it["has_attendance"] = True
     except Exception:
         logger.warning("تعذّر إرفاق بيانات الحضور بالتقييم", exc_info=True)
@@ -709,12 +711,13 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
         story.append(Spacer(1, 13))
         story.append(Paragraph(r("الحضور: أيام العمل والطوارئ والإجازات والغياب"), section_style))
         story.append(Spacer(1, 6))
-        att_rows = [[r("غياب"), r("إجازة"), r("طوارئ فقط"), r("أيام العمل"), r("المترجم"), r("#")]]
+        from services.translator_attendance import cover_label
+        att_rows = [[r("غياب"), r("إجازة"), r("طوارئ فقط"), r(cover_label()), r("أيام العمل"), r("المترجم"), r("#")]]
         for idx, it in enumerate(ranked, 1):
             att_rows.append([str(_i(it, "absent_days")), str(_i(it, "leave_days")),
-                             str(_i(it, "emergency_days")), str(_i(it, "work_days")),
+                             str(_i(it, "emergency_days")), str(_i(it, "cover_days")), str(_i(it, "work_days")),
                              r(str(it.get("translator_name", "—"))), str(idx)])
-        att_tbl = Table(att_rows, colWidths=[70, 70, 80, 80, 175, 40], repeatRows=1)
+        att_tbl = Table(att_rows, colWidths=[58, 58, 72, 78, 72, 140, 37], repeatRows=1)
         att_style = [
             ("BACKGROUND", (0, 0), (-1, 0), MAIN),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
@@ -736,7 +739,7 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
         story.append(att_tbl)
         story.append(Spacer(1, 5))
         story.append(Paragraph(
-            r("العمل من التقارير تلقائياً • الطوارئ يسجّلها المترجم • الإجازة باعتماد الأدمن • "
+            r(f"العمل من التقارير تلقائياً ويشمل {cover_label()} • الطوارئ يسجّلها المترجم • الإجازة باعتماد الأدمن • "
               "الغياب: يوم عمل بلا أيٍّ منها (العطلة الأسبوعية لا تُحسب)."),
             ParagraphStyle("att_note", parent=styles["Normal"], fontName=font_name, fontSize=8.5,
                            leading=12, alignment=TA_CENTER, textColor=MUTED)))
@@ -885,10 +888,12 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
         story.append(_perf)
         story.append(Spacer(1, 6))
         # 🗓️ الحضور: عمل / طوارئ / إجازة / غياب (من «الدوام»)
-        _att = Table([[r("غياب"), r("إجازة"), r("طوارئ فقط"), r("أيام العمل")],
+        from services.translator_attendance import cover_label
+        _att = Table([[r("غياب"), r("إجازة"), r("طوارئ فقط"), r(cover_label()), r("أيام العمل")],
                       [str(item.get("absent_days", 0)), str(item.get("leave_days", 0)),
-                       str(item.get("emergency_days", 0)), str(item.get("work_days", 0))]],
-                     colWidths=[132, 132, 132, 134])
+                       str(item.get("emergency_days", 0)), str(item.get("cover_days", 0)),
+                       str(item.get("work_days", 0))]],
+                     colWidths=[106] * 5)
         _att.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#ECEFF1")),
             ("FONTNAME", (0, 0), (-1, -1), font_name),
@@ -897,7 +902,7 @@ def _generate_pdf(results, period_label, year, month, start_date_str=None, end_d
             ("TEXTCOLOR", (0, 1), (0, 1), RED if item.get("absent_days", 0) else INK),
             ("TEXTCOLOR", (1, 1), (1, 1), colors.HexColor("#2E7D32")),
             ("TEXTCOLOR", (2, 1), (2, 1), colors.HexColor("#E65100")),
-            ("TEXTCOLOR", (3, 1), (3, 1), MAIN),
+            ("TEXTCOLOR", (3, 1), (4, 1), MAIN),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("GRID", (0, 0), (-1, -1), 0.4, GRID),
@@ -1422,7 +1427,7 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
         top=Side(style='thin', color='CCCCCC'),
         bottom=Side(style='thin', color='CCCCCC'),
     )
-    ws.merge_cells('A1:M1')
+    ws.merge_cells('A1:N1')
     main_title = (
         f"تقرير تقييم مترجم فردي - {target_name} - {period_label}"
         if target_name else f"تقرير تقييم أداء المترجمين - {period_label}"
@@ -1431,12 +1436,13 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
     ws['A1'].font = title_font
     ws['A1'].alignment = center_align
 
-    ws.merge_cells('A2:M2')
+    ws.merge_cells('A2:N2')
     ws['A2'] = f"تاريخ الإصدار: {datetime.now().strftime('%Y-%m-%d %H:%M')}"
     ws['A2'].font = Font(name='Arial', size=10, color='777777')
     ws['A2'].alignment = center_align
 
-    headers = ['الترتيب', 'المترجم', 'إجمالي التقارير', 'قبل 8 مساءً', 'بعد 8 مساءً', 'أيام العمل', '✅ تم رفعها', '🟡 لم تجهز بعد', '❌ لا يوجد تقرير', '📌 ملفات معلّقة', '🚑 طوارئ فقط', '🌴 إجازة', '❌ غياب']
+    from services.translator_attendance import cover_label
+    headers = ['الترتيب', 'المترجم', 'إجمالي التقارير', 'قبل 8 مساءً', 'بعد 8 مساءً', 'أيام العمل', cover_label(), '✅ تم رفعها', '🟡 لم تجهز بعد', '❌ لا يوجد تقرير', '📌 ملفات معلّقة', '🚑 طوارئ فقط', '🌴 إجازة', '❌ غياب']
 
     row = 4
     for col, header in enumerate(headers, 1):
@@ -1461,6 +1467,7 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
             before_8pm,
             item['late_reports'],
             item['work_days'],
+            item.get('cover_days', 0),
             item.get('paper_yes', 0),
             item.get('paper_pending', 0),
             item.get('paper_no', 0),
@@ -1476,7 +1483,7 @@ def _generate_excel(results, period_label, year, month, target_name: str | None 
             cell.alignment = center_align if col != 2 else right_align
             cell.border = thin_border
 
-    col_widths = [8, 28, 15, 14, 14, 12, 16, 16, 16, 16, 14, 12, 12]
+    col_widths = [8, 28, 15, 14, 14, 12, 14, 16, 16, 16, 16, 14, 12, 12]
     for i, w in enumerate(col_widths, 1):
         ws.column_dimensions[get_column_letter(i)].width = w
 

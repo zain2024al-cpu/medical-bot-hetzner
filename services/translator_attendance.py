@@ -36,6 +36,15 @@ def weekly_off_days() -> set[int]:
     return {_DAY_KEYS[k.strip()[:3]] for k in raw.split(",") if k.strip()[:3] in _DAY_KEYS}
 
 
+def is_off_day(day: date) -> bool:
+    return day.weekday() in weekly_off_days()
+
+
+def cover_label() -> str:
+    """اسم عدّاد من عمل في يوم العطلة: «تغطية الأحد»، أو العام إن غُيّرت العطلة."""
+    return "تغطية الأحد" if weekly_off_days() == {6} else "تغطية العطلة"
+
+
 EMERGENCY_BACKDATE_DAYS = 1          # اليوم + أمس فقط
 MAX_LEAVE_DAYS = 30
 
@@ -50,6 +59,10 @@ _AR_DAYS = ["الإثنين", "الثلاثاء", "الأربعاء", "الخم�
 
 def today_ist() -> date:
     return (datetime.utcnow() + timedelta(hours=5, minutes=30)).date()
+
+
+def day_name(d: date) -> str:
+    return _AR_DAYS[d.weekday()]
 
 
 def day_label(d: date) -> str:
@@ -198,11 +211,14 @@ def can_mark_emergency(day: date) -> bool:
 
 def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
     """يسجّل المترجم يومه بنفسه: present | emergency | absent، والتبديل بينها مسموح.
-    ok | has_reports | has_leave | not_allowed | is_absent (غياب سجّلته الإدارة)."""
+    ok | has_reports | has_leave | not_allowed | is_absent (غياب سجّلته الإدارة)
+    | off_day (لا غياب في العطلة الأسبوعية)."""
     from db.models import TranslatorDayStatus
     assert kind in ("present", "emergency", "absent")
     if not can_mark_emergency(day):
         return "not_allowed"
+    if kind == "absent" and is_off_day(day):
+        return "off_day"
     if reports_count_on(tg_id, day):
         return "has_reports"
     with _SL()() as s:
@@ -438,7 +454,8 @@ def _first_activity_by_name(s) -> dict[str, date]:
 
 
 def summarize(start: date, end: date, names: list[str] | None = None) -> dict[str, dict]:
-    """{اسم_موحَّد: {work, emergency, leave, absent, off, scheduled}} للفترة [start, end].
+    """{اسم_موحَّد: {work, cover, emergency, leave, absent, off, scheduled}} للفترة [start, end].
+    cover = أيام العطلة الأسبوعية التي أنزل فيها تقريراً (داخلة في work أيضاً).
 
     الغياب يُحسب من أول نشاط معروف للمترجم (لا يُحاسَب على أيام قبل انضمامه)
     وحتى اليوم فقط (لا غياب في المستقبل). الأيام متنافية: عمل > إجازة > طوارئ.
@@ -478,7 +495,7 @@ def summarize(start: date, end: date, names: list[str] | None = None) -> dict[st
                 if d not in w and d not in m:
                     absent += 1
             d += timedelta(days=1)
-        out[k] = {"work": len(w), "emergency": len(emer),
+        out[k] = {"work": len(w), "cover": sum(d.weekday() in off for d in w), "emergency": len(emer),
                   "leave": len({d for d in leave if d.weekday() not in off}),
                   "absent": absent, "off": offc, "scheduled": scheduled}
     return out

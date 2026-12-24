@@ -86,10 +86,11 @@ _STATUS_NAME = {"present": "🟢 حضور", "emergency": "🚑 طوارئ", "abs
 async def notify_admins_day_status(bot, name: str, day, before: str | None, after: str | None) -> None:
     """حالة أرسلها المترجم من بطاقة الدوام، أو عدّلها، أو ألغاها ⇒ إشعار للعلم بلا أزرار."""
     from config.settings import ADMIN_IDS
+    names = {**_STATUS_NAME, "present": f"🟢 تغطية يوم {ta.day_name(day)}"} if ta.is_off_day(day) else _STATUS_NAME
     if after is None:
-        text = f"↩️ *ألغى حالته* ({_STATUS_NAME[before]})"
+        text = f"↩️ *ألغى حالته* ({names[before]})"
     else:
-        text = f"*{_STATUS_NAME[after]}*" + (f"  (كانت: {_STATUS_NAME[before]})" if before in _STATUS_NAME else "")
+        text = f"*{names[after]}*" + (f"  (كانت: {names[before]})" if before in names else "")
     text += f"\n\n👤 {_md(name)}\n📅 {ta.day_label(day)}"
     for admin_id in ADMIN_IDS or []:
         try:
@@ -114,6 +115,8 @@ def _board(offset: int) -> tuple[str, KB]:
         lines.append(counts + "\n")
     titles = {"work": "✅ عمل (أنزلوا تقارير)", "present": "🟢 حاضرون بلا تقرير", "emergency": "🚑 طوارئ فقط", "leave": "🌴 إجازة معتمدة",
               "none": "⏳ لم يُسجَّل شيء بعد", "absent": "❌ غياب", "off": "💤 عطلة أسبوعية"}
+    if ta.is_off_day(day):
+        titles.update(work="✅ تغطية (أنزلوا تقارير)", present="🟢 تغطية بلا تقرير")
     for k in ("work", "present", "emergency", "leave", "none", "absent", "off"):
         items = groups.get(k)
         if not items:

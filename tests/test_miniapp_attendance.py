@@ -106,6 +106,28 @@ def test_admin_is_notified_of_every_status(env):
     assert len(texts()) == 4
 
 
+def test_weekly_off_day_is_for_cover_only(env, monkeypatch):
+    """الأحد: لا غياب، و«حضور» = تغطية، وتُحسب عملاً بعد رفع التقرير فقط."""
+    from bot.handlers.admin.admin_attendance import _board as board
+    assert card.state(UID)["off"] is False
+    monkeypatch.setenv("ATTENDANCE_OFF_DAYS", "mon,tue,wed,thu,fri,sat,sun")
+    assert card.state(UID)["off"] is True and card.state(UID)["kind"] is None
+    with pytest.raises(FormError):
+        _mark(env, "absent")
+    assert not env.bot.msgs
+    _mark(env, "present")
+    assert env.bot.msgs[-1][1].startswith(f"*🟢 تغطية يوم {ta.day_name(env.today)}*")
+    assert "تغطية بلا تقرير" in board(0)[0]
+    total = ta.summarize(env.today, env.today, ["ادريس"])["ادريس"]
+    assert (total["work"], total["cover"], total["absent"]) == (0, 0, 0)
+    _mark(env, "emergency")
+    assert "كانت: 🟢 تغطية" in env.bot.msgs[-1][1]
+    _report(env)
+    total = ta.summarize(env.today, env.today, ["ادريس"])["ادريس"]
+    assert (total["work"], total["cover"], total["emergency"]) == (1, 1, 0)
+    assert "✅ تغطية" in board(0)[0]
+
+
 def test_failed_notice_does_not_lose_the_status(env):
     async def broken(*a, **k):
         raise RuntimeError("blocked")
