@@ -37,7 +37,7 @@
 #kinds.off .kind[data-c="leave"]:not(.pair-up){grid-column:1/-1;min-height:112px}
 .kind{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:148px;padding:16px 10px;border-radius:26px;
   border:1px solid var(--line);background:var(--bg);color:var(--text);box-shadow:var(--shadow);font:600 17px/1.3 var(--display);transition:transform .15s,border-color .2s,background .2s}
-.kind:active:not(:disabled){transform:scale(.97)}
+.kind:active:not(:disabled,.locked){transform:scale(.97)}
 .glass{display:grid;place-items:center;width:66px;height:66px;border-radius:23px;color:var(--c);
   background:linear-gradient(150deg,color-mix(in srgb,var(--c) 24%,transparent),color-mix(in srgb,var(--c) 7%,transparent));
   border:1px solid color-mix(in srgb,var(--c) 26%,transparent);box-shadow:inset 0 1px 0 var(--glass-shine)}
@@ -45,7 +45,7 @@
 .kind.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 11%,var(--bg));box-shadow:inset 0 0 0 1px var(--c),var(--shadow)}
 .kind .tick{position:absolute;top:12px;inset-inline-end:12px;width:26px;height:26px;border-radius:50%;display:none;place-items:center;background:var(--c);color:var(--bg)}
 .kind.on.sent .tick{display:grid}.tick .ico{width:16px;height:16px;stroke-width:2.6}
-.kind:disabled:not(.on){opacity:.45;cursor:default}
+.kind:is(:disabled,.locked):not(.on){opacity:.45;cursor:default}
 
 .act{width:100%;min-height:52px;border-radius:18px;border:1px solid color-mix(in srgb,var(--btn) 45%,transparent);background:none;color:var(--btn);font:inherit;font-weight:600}
 .act.main{border:0;color:var(--btn-text);background:linear-gradient(135deg,var(--fill),var(--fill2));font:600 18px var(--display)}
@@ -183,10 +183,12 @@ const OFF_HEAD={present:["أنت في تغطية اليوم","ارفع تقري�
 const label=(k)=>k==="present"&&S.off?"تغطية":LABEL[k];
 let S=null, sel=null, busy=false;      // sel: المختار الآن، وS.kind: ما وصل للإدارة
 const btns={};
+const lockedWhy=()=>S.kind==="work" ? "رفعت تقريرك، فسُجّل اليوم "+(S.off?"يوم تغطية":"يوم عمل")+" تلقائياً. لا تحتاج تسجيل حالة."
+  : S.kind==="leave" ? "اليوم إجازة معتمدة، ولا تحتاج تسجيل حالة." : "سجّلت الإدارة غيابك اليوم. للاستفسار تواصل معها.";
 const glass=(n)=>{ const g=el("span","glass"); g.append(icon(n)); return g; };
 for(const k of Object.keys(LABEL)){
   const b=el("button","kind"), tick=el("span","tick"); b.type="button"; b.dataset.c=k; tick.append(icon("tick")); b.append(glass(k),el("span","name",LABEL[k]),tick); btns[k]=b; $("kinds").append(b);
-  b.addEventListener("click",()=> { if(k==="leave") return openPane("leave"); sel = sel===k ? null : k; render(); });
+  b.addEventListener("click",()=> { if(k==="leave") return openPane("leave"); if(S.locked) return toast(lockedWhy(),5000); sel = sel===k ? null : k; render(); });
 }
 $("lvIcon").append(icon("leave")); $("doneIcon").append(icon("leave"));
 btns.leave.setAttribute("aria-haspopup","dialog");
@@ -202,7 +204,8 @@ const reportsText=(n)=>n===1?"رفعت تقريراً واحداً":n===2?"رف�
 function render(){
   $("day").textContent=S.day_label; $("name").textContent=S.name;
   const locked=S.locked; if(locked) sel=S.kind;
-  if(S.off) $("notice").textContent="اليوم عطلة رسمية، سجّل فقط إذا نزلت للتغطية.";
+  if(locked) $("notice").textContent=lockedWhy();
+  else if(S.off) $("notice").textContent="اليوم عطلة رسمية، سجّل فقط إذا نزلت للتغطية.";
   $("kinds").classList.toggle("off",S.off); btns.present.querySelector(".name").textContent=label("present");
   btns.absent.classList.toggle("hidden",S.off&&S.kind!=="absent"); btns.leave.classList.toggle("pair-up",S.kind==="absent");
   const pending=!locked && sel!==S.kind;          // تغيير لم يُرسل بعد
@@ -210,7 +213,7 @@ function render(){
     : S.kind==="work" ? [S.off?"يوم تغطية":"يوم عمل",reportsText(S.reports)+" اليوم"]
     : S.kind==="absent"&&locked ? ["غائب اليوم","سجّلته الإدارة. للاستفسار تواصل معها"] : (S.off&&OFF_HEAD[S.kind]) || HEAD[S.kind] || (S.off ? ["عطلة رسمية","لا يلزمك تسجيل أي حالة"] : ["لم تسجّل اليوم بعد","اختر حالتك ثم أرسلها للإدارة"]);
   $("headline").textContent=head; $("status").textContent=sub; $("orb").replaceChildren(icon(sel||"none"));
-  for(const k of ["present","absent","emergency"]){ const on=k===sel; btns[k].classList.toggle("on",on); btns[k].classList.toggle("sent",on&&!pending); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy||locked; }
+  for(const k of ["present","absent","emergency"]){ const on=k===sel; btns[k].classList.toggle("on",on); btns[k].classList.toggle("sent",on&&!pending); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy; btns[k].classList.toggle("locked",locked); btns[k].setAttribute("aria-disabled",locked); }
   const sent=!locked&&!pending&&!!S.kind; $("sentLine").classList.toggle("hidden",!sent);
   if(sent) $("sentLine").replaceChildren(icon("tick"),"وصلت للإدارة"+(S.at?" الساعة "+S.at:""));
   const b=$("sendBtn"); $("dock").classList.toggle("hidden",!pending); b.disabled=busy; b.classList.toggle("busy",busy); b.classList.toggle("undo",!sel);
