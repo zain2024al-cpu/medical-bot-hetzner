@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 KINDS = ("present", "absent", "emergency")
 _REFUSED = {
-    "has_reports": "لديك تقارير اليوم، ويُحسب يوم عمل تلقائياً",
+    "has_reports": "رفعت تقريراً اليوم، فلا يُسجَّل غياب ولا طوارئ. يمكنك تسجيل الحضور",
     "has_leave": "اليوم إجازة معتمدة",
     "is_absent": "اليوم مسجّل غياباً من الإدارة. للاستفسار تواصل مع الإدارة",
     "off_day": "اليوم عطلة رسمية، ولا يُسجَّل فيه غياب",
@@ -30,17 +30,19 @@ def _limits():
 
 
 def state(tg_id: int) -> dict:
-    """حالة اليوم. kind: present|absent|emergency|leave|work|None، وlocked ⇒ لا يغيّرها المترجم."""
+    """حالة اليوم. kind: present|absent|emergency|leave|work|None، وlocked ⇒ لا يغيّرها المترجم.
+    مع وجود تقارير يبقى «حضور» وحده متاحاً، فتكون kind إما present أو None (وreports > 0)."""
     today = ta.today_ist()
     reports = ta.reports_count_on(tg_id, today)
     kind, by_self, at = ta.recorded_mark(tg_id, today)
+    locked = kind == "leave" or (kind == "absent" and not by_self)
     if reports:
-        kind = "work"
+        kind = "work" if locked else "present" if kind == "present" else None
     lo, hi = _limits()
     return {"name": ta.ensure_linked_name(tg_id), "day": today.isoformat(), "day_label": ta.day_label(today),
             "off": ta.is_off_day(today),            # عطلة أسبوعية: التسجيل لمن نزل يغطي فقط
-            "kind": kind, "reports": reports, "at": at.strftime("%H:%M") if at else None,
-            "locked": kind in ("work", "leave") or (kind == "absent" and not by_self),
+            "kind": kind, "reports": reports, "at": at.strftime("%H:%M") if at and kind else None,
+            "locked": locked,
             "leave": {"min": lo.isoformat(), "max": hi.isoformat(), "max_days": ta.MAX_LEAVE_DAYS,
                       "max_files": ta.MAX_LEAVE_ATTACHMENTS,
                       "file_kinds": [{"key": k, "label": v} for k, v in ta.LEAVE_ATTACHMENT_KINDS.items()]}}

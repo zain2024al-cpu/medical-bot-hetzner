@@ -150,7 +150,26 @@ def test_reports_and_leave_win(env):
     _mark(env, "absent")
     _report(env)
     st = card.state(UID)
-    assert (st["kind"], st["locked"], st["reports"]) == ("work", True, 1)
+    assert (st["kind"], st["locked"], st["reports"], st["at"]) == (None, False, 1, None)
+    for kind in ("absent", "emergency"):               # يناقضان التقرير
+        with pytest.raises(FormError):
+            _mark(env, kind)
+    # «حضور» يُسجَّل ويصل للإدارة حتى مع التقارير، واليوم يبقى «عمل»
+    n = len(env.bot.msgs)
+    st = _mark(env, "present")
+    assert (st["kind"], st["locked"], st["reports"]) == ("present", False, 1) and st["at"]
+    assert len(env.bot.msgs) == n + 1 and "حضور" in env.bot.msgs[-1][1]
+    assert _board(env)["kind"] == "work" and ta.day_status(UID, env.today) == "work"
+    total = ta.summarize(env.today, env.today, ["ادريس"])["ادريس"]
+    assert (total["work"], total["absent"]) == (1, 0)
+    assert _mark(env, "present", on=False)["kind"] is None
+    # غياب سجّلته الإدارة أو إجازة معتمدة مع تقرير ⇒ يوم عمل مقفل
+    with env.SL() as s:
+        s.query(Report).delete()
+        s.commit()
+    assert ta.admin_set_absent(UID, "ادريس", env.today) == "ok"
+    _report(env)
+    assert (card.state(UID)["kind"], card.state(UID)["locked"]) == ("work", True)
     with pytest.raises(FormError):
         _mark(env, "present")
     rid = ta.create_leave_request(OTHER, "U", env.today, 1, "مرض")

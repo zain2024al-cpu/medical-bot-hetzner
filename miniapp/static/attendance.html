@@ -183,12 +183,14 @@ const OFF_HEAD={present:["أنت في تغطية اليوم","ارفع تقري�
 const label=(k)=>k==="present"&&S.off?"تغطية":LABEL[k];
 let S=null, sel=null, busy=false;      // sel: المختار الآن، وS.kind: ما وصل للإدارة
 const btns={};
-const lockedWhy=()=>S.kind==="work" ? "رفعت تقريرك، فسُجّل اليوم "+(S.off?"يوم تغطية":"يوم عمل")+" تلقائياً. لا تحتاج تسجيل حالة."
+const shut=(k)=>S.locked||(S.reports>0&&k!=="present");      // مع التقارير يبقى «حضور» وحده
+const lockedWhy=()=>!S.locked ? "رفعت تقريرك اليوم، فلا يُسجَّل غياب ولا طوارئ. يمكنك تسجيل «"+label("present")+"»."
+  : S.kind==="work" ? "رفعت تقريرك، فسُجّل اليوم "+(S.off?"يوم تغطية":"يوم عمل")+" تلقائياً. لا تحتاج تسجيل حالة."
   : S.kind==="leave" ? "اليوم إجازة معتمدة، ولا تحتاج تسجيل حالة." : "سجّلت الإدارة غيابك اليوم. للاستفسار تواصل معها.";
 const glass=(n)=>{ const g=el("span","glass"); g.append(icon(n)); return g; };
 for(const k of Object.keys(LABEL)){
   const b=el("button","kind"), tick=el("span","tick"); b.type="button"; b.dataset.c=k; tick.append(icon("tick")); b.append(glass(k),el("span","name",LABEL[k]),tick); btns[k]=b; $("kinds").append(b);
-  b.addEventListener("click",()=> { if(k==="leave") return openPane("leave"); if(S.locked) return toast(lockedWhy(),5000); sel = sel===k ? null : k; render(); });
+  b.addEventListener("click",()=> { if(k==="leave") return openPane("leave"); if(shut(k)) return toast(lockedWhy(),5000); sel = sel===k ? null : k; render(); });
 }
 $("lvIcon").append(icon("leave")); $("doneIcon").append(icon("leave"));
 btns.leave.setAttribute("aria-haspopup","dialog");
@@ -203,17 +205,18 @@ document.addEventListener("keydown",(e)=>{ if(e.key==="Escape") closePane(); });
 const reportsText=(n)=>n===1?"رفعت تقريراً واحداً":n===2?"رفعت تقريرين":"رفعت "+n+(n<11?" تقارير":" تقريراً");
 function render(){
   $("day").textContent=S.day_label; $("name").textContent=S.name;
-  const locked=S.locked; if(locked) sel=S.kind;
+  const locked=S.locked; if(locked||(sel&&shut(sel))) sel=S.kind;
   if(locked) $("notice").textContent=lockedWhy();
   else if(S.off) $("notice").textContent="اليوم عطلة رسمية، سجّل فقط إذا نزلت للتغطية.";
   $("kinds").classList.toggle("off",S.off); btns.present.querySelector(".name").textContent=label("present");
   btns.absent.classList.toggle("hidden",S.off&&S.kind!=="absent"); btns.leave.classList.toggle("pair-up",S.kind==="absent");
   const pending=!locked && sel!==S.kind;          // تغيير لم يُرسل بعد
   const [head,sub] = pending ? (sel ? ["اخترت: "+label(sel),"لم تُرسل للإدارة بعد"] : ["أزلت الاختيار","حالتك السابقة ما زالت عند الإدارة"])
-    : S.kind==="work" ? [S.off?"يوم تغطية":"يوم عمل",reportsText(S.reports)+" اليوم"]
+    : S.reports&&S.kind==="present" ? [(S.off?OFF_HEAD:HEAD).present[0],reportsText(S.reports)+" اليوم"]
+    : S.reports ? [S.off?"يوم تغطية":"يوم عمل",reportsText(S.reports)+(locked?" اليوم":"، ويمكنك تسجيل "+(S.off?"تغطيتك":"حضورك"))]
     : S.kind==="absent"&&locked ? ["غائب اليوم","سجّلته الإدارة. للاستفسار تواصل معها"] : (S.off&&OFF_HEAD[S.kind]) || HEAD[S.kind] || (S.off ? ["عطلة رسمية","لا يلزمك تسجيل أي حالة"] : ["لم تسجّل اليوم بعد","اختر حالتك ثم أرسلها للإدارة"]);
-  $("headline").textContent=head; $("status").textContent=sub; $("orb").replaceChildren(icon(sel||"none"));
-  for(const k of ["present","absent","emergency"]){ const on=k===sel; btns[k].classList.toggle("on",on); btns[k].classList.toggle("sent",on&&!pending); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy; btns[k].classList.toggle("locked",locked); btns[k].setAttribute("aria-disabled",locked); }
+  $("headline").textContent=head; $("status").textContent=sub; $("orb").replaceChildren(icon(sel||(S.reports?"work":"none")));
+  for(const k of ["present","absent","emergency"]){ const on=k===sel; btns[k].classList.toggle("on",on); btns[k].classList.toggle("sent",on&&!pending); btns[k].setAttribute("aria-pressed",on); btns[k].disabled=busy; btns[k].classList.toggle("locked",shut(k)); btns[k].setAttribute("aria-disabled",shut(k)); }
   const sent=!locked&&!pending&&!!S.kind; $("sentLine").classList.toggle("hidden",!sent);
   if(sent) $("sentLine").replaceChildren(icon("tick"),"وصلت للإدارة"+(S.at?" الساعة "+S.at:""));
   const b=$("sendBtn"); $("dock").classList.toggle("hidden",!pending); b.disabled=busy; b.classList.toggle("busy",busy); b.classList.toggle("undo",!sel);

@@ -219,7 +219,8 @@ def set_day_mark(tg_id: int, name: str | None, day: date, kind: str) -> str:
         return "not_allowed"
     if kind == "absent" and is_off_day(day):
         return "off_day"
-    if reports_count_on(tg_id, day):
+    # «حضور» مسموح مع التقارير (إشعار للإدارة، واليوم يبقى «عمل»)؛ الغياب والطوارئ يناقضانها
+    if kind != "present" and reports_count_on(tg_id, day):
         return "has_reports"
     with _SL()() as s:
         row = s.query(TranslatorDayStatus).filter_by(tg_user_id=tg_id, day=day).first()
